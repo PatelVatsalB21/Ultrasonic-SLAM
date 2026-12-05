@@ -1,0 +1,90 @@
+ROS2 Gazebo Installation Guide
+
+
+Guest Addition
+
+sudo apt update
+sudo apt install -y build-essential dkms linux-headers-$(uname -r)
+
+sudo mkdir -p /media/cdrom
+sudo mount /dev/cdrom /media/cdrom
+cd /media/cdrom
+sudo sh ./VBoxLinuxAdditions.run
+
+SSH
+sudo apt update
+sudo apt install -y openssh-server
+
+sudo systemctl status ssh
+
+
+NAT doesn’t expose the VM directly, so you need port forwarding.
+
+Power off the VM
+
+VirtualBox → Settings → Network
+
+Adapter 1: NAT
+
+Advanced → Port Forwarding
+
+Add rule:
+
+Name	Protocol	Host IP	Host Port	Guest IP	Guest Port
+SSH	TCP	127.0.0.1	2222	(leave blank)	22
+
+
+
+ROS Installation
+
+sudo apt update && sudo apt install locales
+sudo locale-gen en_US en_US.UTF-8
+sudo update-locale LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8
+export LANG=en_US.UTF-8
+
+sudo apt install software-properties-common
+sudo add-apt-repository universe
+sudo apt update && sudo apt install curl -y
+sudo curl -sSL https://raw.githubusercontent.com/ros/rosdistro/master/ros.key -o /usr/share/keyrings/ros-archive-keyring.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/ros-archive-keyring.gpg] http://packages.ros.org/ros2/ubuntu $(source /etc/os-release && echo $UBUNTU_CODENAME) main" | sudo tee /etc/apt/sources.list.d/ros2.list > /dev/null
+
+sudo rm -f /etc/apt/sources.list.d/gazebo-stable.list
+wget https://packages.osrfoundation.org/gazebo.key -O - | sudo gpg --dearmor -o /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] http://packages.osrfoundation.org/gazebo/ubuntu-stable $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/gazebo-stable.list > /dev/null
+
+sudo apt update
+sudo apt install ros-humble-desktop ros-dev-tools -y
+
+sudo apt update && sudo apt install curl wget gnupg lsb-release -y
+wget https://packages.osrfoundation.org/gazebo.key -O - | sudo gpg --dearmor -o /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] http://packages.osrfoundation.org/gazebo/ubuntu-stable $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/gazebo-stable.list > /dev/null
+sudo apt update
+
+sudo apt install gazebo libgazebo-dev ros-humble-gazebo-ros-pkgs ros-humble-gazebo-ros ros-humble-gazebo-plugins -y
+
+sudo apt install ros-humble-robot-state-publisher ros-humble-xacro ros-humble-joint-state-publisher -y
+
+echo "source /opt/ros/humble/setup.bash" >> ~/.bashrc
+echo "export GAZEBO_PLUGIN_PATH=\$GAZEBO_PLUGIN_PATH:/opt/ros/humble/lib" >> ~/.bashrc
+source ~/.bashrc
+
+
+
+ROS Initialization
+
+mkdir -p ~/ros2_ws/src
+cd ~/ros2_ws/src
+
+ros2 pkg create --build-type ament_cmake ultra_map_sim --dependencies rclcpp geometry_msgs sensor_msgs std_msgs nav_msgs tf2 tf2_geometry_msgs
+
+cd ~/ros2_ws
+sudo rosdep init
+rosdep update
+rosdep install --from-paths src --ignore-src -r -y
+
+cd ~/ros2_ws
+colcon build --symlink-install
+source install/setup.bash
+
+
+

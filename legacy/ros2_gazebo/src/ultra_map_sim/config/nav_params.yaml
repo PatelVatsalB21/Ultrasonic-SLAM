@@ -1,0 +1,113 @@
+ultra_nav:
+  ros__parameters:
+
+    # ── Motion control ─────────────────────────────────────────────────────────
+    speed: 0.50                    # m/s - slower for navigation precision
+    min_safe_dist: 0.25            # front obstacle threshold (m)
+    min_safe_dist_side: 0.1        # side obstacle threshold (m)
+    min_safe_dist_front: 0.25      # front-left/right threshold (m)
+    # ── Block distance (encoder-based, RTF-independent) ─────────────────────────
+    oneblock_dist_m: 0.30          # metres per cardinal block (diagonal = straight * sqrt(2))
+    overshoot_tolerance: 0.15      # fraction: if enc_dist >= (1-tol)*required at arrival, round up
+    overshoot_ignore_ratio: 0.05   # if overshoot < this fraction of oneblock_dist_m, discard it (reduces oscillation)
+    pose_anchored_blocks: true     # mapper parity: stop each block at the target cell's IDEAL odom position (projected on heading) instead of the relative encoder gate. Self-corrects lateral/coast drift every block so the car can't accumulate overtravel along a path. false = legacy encoder gate.
+    reaim_yaw_threshold: 0.05       # rad (~2.9°). Per-block CROSS-TRACK correction: at each block the heading is re-aimed from the car's actual odom straight at the look-ahead target's absolute ideal (cellToOdom); it re-aligns (performImuTurn) only if that differs from the current heading by more than this. Steers lateral drift out at block boundaries (the pose gate only fixes along-track) using the existing turn controller — no inline angular (which arcs on skid-steer). Smaller = tighter tracking but more re-aligns; 0 = re-aim every block. The re-aim is computed ONCE per block (latched) so the in-place turn's skid can't trigger a within-block chase.
+    reaim_lookahead_cells: 3         # pure-pursuit look-ahead for the cross-track re-aim: aim at the cell this many steps ahead ALONG the current straight run (clamped at direction changes), not the immediate next cell. Aiming 1 cell ahead turns a small lateral offset into a large angle (0.11 m → 20°), so the re-align skids hard and the next block must undo it — an oscillation/ramp. A larger look-ahead divides the angle by ~N, giving a gentle correction that converges over a few blocks. 1 = old aggressive 1-cell behaviour; 2-4 = smooth. The pose gate still stops at the IMMEDIATE next cell, so this only changes the aim heading, not the per-block distance.
+    # ── Planner obstacle inflation (robot footprint clearance) ──────────────────
+    nav_inflate_cost: 4.0           # POINT-TO-POINT ONLY (disabled in full_scan, which must visit wall-adjacent cells). Cost ADDED to a step that lands on a FREE cell which is 8-adjacent to a WALL. The map marks a cell free when its CENTRE is clear, ignoring body width, so a cell ~0.15-0.2 m from a wall passes but the robot overlaps it. This soft penalty makes the planner PREFER wall-clear routes (and the passage centreline) while still allowing a wall-adjacent cell when there is no alternative (never blocks start/goal). 0 = disable. Higher = stronger avoidance / longer detours.
+    nav_inflate_no_diag: true       # BOTH modes. Forbid DIAGONAL steps into/out of a wall-adjacent cell even when that cell must be used. A diagonal clips the wall corner (passes nearer the face); a cardinal step keeps max clearance. The cell stays reachable via cardinals. This is the hard guard that stopped the h_shape diagonal corner-clip + mid-path obstacle hit (2026-06-20). Stays ON in full_scan (it never blocks a cell, only forces a cardinal approach).
+    pose_gate_enc_safety: 1.0       # runaway SLACK in blocks, ADDED to the block's measured need. The pose gate's runaway bound is DYNAMIC: bound = block_start_remaining (distance the block must actually cover, measured at block start) + this × oneblock. So after a turn (body slides ~0.18 m off-lattice) the bound auto-grows to ~need+oneblock and the car fully reaches the absolute ideal — no short-commit, no compounding drift, and no per-room hand-tuning. 1.0 = ±1 block tolerance. Only a TRUE runaway (heading wrong) trips it.
+
+    # ── Corner-align boot calibration (analytic wall-anchor) ────────────────────
+    corner_align_enable: true        # on set_position, before navigating, turn to face each wall of the START corner, MEASURE the front range, and compute a WALL-ACCURATE grid<->odom anchor. The anchor is derived from the measured walls (not the car's pose), so the lattice matches the real room no matter where in the start cell the car was placed; the turn-back skid is irrelevant. This is the real-hardware calibration (walls replace Gazebo's free /odom). false = anchor at the raw placement pose (old behaviour).
+    corner_align_wall_conv_m: 0.35   # map convention: distance from a free-cell CENTRE to the face of its adjacent WALL cell, for the START corner. This is how the map was built (here the mapper started 0.35 m off the walls). MUST match the map-building convention or the lattice will sit offset from the real walls. The mapper should eventually run the same corner-align so map & nav agree by construction.
+    corner_align_front_mount_m: 0.15 # forward mount offset of the FRONT ultrasonic from base_link (URDF: front sensor x=0.15). Used to convert the front range into a base-centre-to-wall distance.
+    corner_align_settle_ticks: 8     # ticks to hold still and AVERAGE the front range after facing each wall, before recording it (smooths sensor noise).
+
+    # ── Run-time wall-snap (drift bounding, doc 08 §3) ──────────────────────────
+    # Opportunistic correction at each block boundary: when a side/front sensor sees a wall whose grid line is already known from the loaded map and the reading passes the confidence gate, nudge the grid<->odom anchor so the lattice re-references the real wall. This is the cheap-sensor SLAM correction that bounds dead-reckoning drift on HARDWARE. In Gazebo /odom is exact so this is a NO-OP unless drift is injected (see nav_drift_inject_* below).
+    nav_wall_snap_enable: true       # master switch. false = no correction (default; protects the tuned sim). Turn on for hardware, or with nav_drift_inject_* to validate in sim.
+    nav_wall_snap_k: 0.8             # complementary-filter gain on the measured pose error (0..1). DR carries the motion; US only trims drift. The steady cross-track residual is growth/k, so low k leaves a standing offset that trips the per-block re-aim every block (stop-turn-go churn). Raised 0.5->0.8: residual ~0.019 m falls below the re-aim threshold, so corridors track tight without re-aiming each block. Lower again toward 0.5 only if real-sensor noise injects jitter. 1.0 = hard snap.
+    nav_wall_snap_min_m: 0.10        # near edge of the HC-SR04 reliable band. Readings below are ignored.
+    nav_wall_snap_max_m: 1.0         # anchor ONLY to walls within this range (HC-SR04's best regime: strong, perpendicular echo). Never snap off a weak far reading.
+    nav_wall_snap_gate_m: 0.5        # consistency gate: reject the correction if |measured - dead-reckoned prediction| exceeds this (a spurious echo / wrong wall). m.
+    nav_wall_snap_max_corr_cells: 0.5 # clamp each correction to ±this×oneblock so one bad reading can't teleport the lattice.
+    nav_wall_snap_front: true       # also correct the ALONG-track axis from the front wall (opt-in). Side sensors (cross-track) are always used when enabled; the front axis is the one we drive on, so it is only trimmed at the boundary while stopped.
+    nav_wall_snap_side_mount_m: 0.0  # side ultrasonic mount offset from base-centre along its beam (URDF; ~0 for centre-mounted side sensors).
+
+    # ── Synthetic drift injection (SIM-ONLY wall-snap test harness) ─────────────
+    # Because wall-snap is a no-op when /odom is exact, deliberately corrupt the believed pose to prove wall-snap pulls it back. Accumulates a bias proportional to distance travelled, along a fixed odom axis. Set 0 for normal runs.
+    nav_drift_inject_m_per_m: 0.05    # metres of synthetic bias accrued per metre driven (e.g. 0.05 = 5 cm/m). Models steady BODY-FIXED skid-steer slip the encoders can't see (a repeatable pull to one side). This SYSTEMATIC part is what the slip feed-forward cancels.
+    nav_drift_inject_dir_rad: -1.5707963  # bias direction RELATIVE TO HEADING (body frame): +pi/2 (1.5708) = body-LEFT, -pi/2 = body-RIGHT. Body-fixed is the physical model — the drift always pushes the robot to its own same side, so its world-direction flips when rows reverse, and it stays perpendicular to travel (never causing along-track over-travel). NOT a fixed odom axis.
+    nav_drift_inject_sigma_per_m: 0.0    # std-dev of a RANDOM-WALK kick per metre ON THE SAME lateral axis, std scaling with sqrt(distance). The feed-forward CANNOT remove this — set >0 (e.g. 0.01-0.02) to measure the irreducible residual on hardware-like noise. 0 = pure-systematic drift (flatters the estimator).
+
+    # ── Systematic-slip feed-forward (open-space dead-reckoning bias) ────────────
+    # Estimate the repeatable per-metre CROSS-TRACK drift from the cross-track wall-snaps (which directly measure it), low-pass it, then REPLAY that average as an anchor nudge on blocks where NO side wall is in range — "wall-snap from memory". Cancels the systematic part of open-space drift; the random part (sigma above) is irreducible. Needs wall-snap enabled (it is the measurement source).
+    nav_slip_ff_enable: true          # master switch for the open-space feed-forward. MUST be on for open-area drift: where walls leave snap range, this is the ONLY thing that cancels the systematic slip (else the cross-track grows every block and the pose-gate re-aim churns block-by-block — observed rows 4-8 when this was off).
+    nav_slip_ff_k: 1.0               # gain on the replayed correction (1.0 = apply the full learned estimate; <1 = conservative).
+    nav_slip_ewma_alpha: 0.3         # low-pass on the estimate (0..1). Higher = adapts faster but noisier; lower = smoother but laggier. This averaging IS the random-noise rejection.
+    nav_slip_min_samples: 4          # per-block snap samples folded in before feed-forward activates (convergence gate — don't steer open-space off a single noisy sample).
+    nav_slip_max_per_m: 0.10         # sanity clamp (m/m): reject any per-block rate beyond this as an outlier (turn-skid transient / wrong wall / glitch). True systematic rate is ~0.05, so 0.10 leaves margin while rejecting skid spikes.
+    nav_slip_skip_after_turn: 1      # exclude this many blocks right after a 90° turn from slip ESTIMATION (the snap correction still applies). The post-turn block carries the in-place-turn skid transient (large e), which is NOT systematic drift — folding it in over-estimates the slip, so feed-forward over-corrects in open space and the pose-gate re-aim then chases it, stopping the car every block. 0 = disable.
+
+    # ── Per-turn skid compensation (chassis dead-reckoning, USER-CALIBRATED) ─────
+    # An in-place turn skids the body FORWARD along the new heading by an amount the absolute pose gate can't see, so the first block after every turn over-travels by that amount — ALWAYS the same direction (independent of the alternating injected slip; confirmed via ideal Gazebo sensors: physical move_down 0.46 m vs 0.30 commanded). Cancel it by stopping the first post-turn block this much early. Pure feed-forward, so it works in OPEN areas with no wall. The constant below is the per-90° value; it is scaled to the ACTUAL turn angle by the exact skid law base*(1 - cos theta) (= 2R*sin^2(theta/2) normalized), correct for EVERY 8-direction turn: 45 deg -> 0.29x, 90 -> 1x, 135 -> 1.71x, 180 -> 2x (so obstacle / point-to-point reversals and diagonal turns are all handled). Separate CW/CCW for an asymmetric chassis (set equal if symmetric). 0 = off (protects the tuned exact-odom sim).
+    # CALIBRATION: drive N move_downs across a tape-measured distance D; comp_per_90 = (measured_physical - N*oneblock)/N for each turn handedness. From this run ~0.15 m.
+    turn_skid_comp_cw_m: 0.15        # along-heading over-travel per 90° CW (clockwise) turn, metres. Calibrated from this sim's ground-truth: physical move_down step measured 0.449 m vs 0.30 nominal -> 0.149 m over-travel per 90° turn (both handedness ~equal in sim). RE-CALIBRATE for the real chassis (drive N move_downs over a tape-measured distance). 0 = off.
+    turn_skid_comp_ccw_m: 0.15       # along-heading over-travel per 90° CCW (counter-clockwise) turn, metres. See cw note above.
+    nav_slip_ff_max_corr_cells: 0.25 # clamp the per-block feed-forward correction to ±this×oneblock, so a bad estimate can't run the lattice away with no wall to catch it.
+
+    # ── IMU / heading ──────────────────────────────────────────────────────────
+    yaw_tolerance: 0.01            # radians - heading dead-band for turn completion
+    imu_log_delta: 0.02            # log IMU only when yaw changes > this (rad)
+
+    # ── Heading hold (forward motion correction) ───────────────────────────────
+    # heading_correction_kp / heading_max_correction are no longer used for
+    # inline correction during forward drive (removed — caused arcing on
+    # skid-steer, same reason it was removed from the mapper).
+    # Retained in config for reference / future use.
+    heading_correction_kp: 1.2
+    heading_max_correction: 0.08
+
+    # ── IMU proportional turn (3-zone: P-control → creep → stop) ──────────────
+    use_proportional_turn: true
+    turn_kp: 1.2                   # angular gain during spot turns (rad/s per rad error)
+    turn_max_vel: 1.0              # max angular velocity during turns (rad/s)
+    turn_creep_zone: 0.015         # |error| threshold to switch from fast to creep speed (rad, ~0.86°)
+                                   # Tightened from 0.05: re-acquisition errors of 0.6-1.0° were inside
+                                   # the old creep zone (slow 0.05 rad/s), taking 10-14 ticks. Now they
+                                   # use P-control (up to 1.0 rad/s) and converge in 2-3 ticks.
+    turn_creep_vel: 0.10           # angular velocity in creep zone (rad/s)
+    turn_stable_ticks: 3           # consecutive ticks within yaw_tolerance before turn declared done
+
+    # ── Obstacle confirmation ──────────────────────────────────────────────────
+    obstacle_confirm_ticks: 3      # ticks before declaring obstacle confirmed
+    scan_wait_ticks: 7             # wait after turn for sensor stabilization
+
+    # ── Coasting (motor momentum after stop command) ────────────────────────
+    # forward_brake_margin_m: fire block commit this many metres early to
+    #   absorb motor coast in the forward direction. Same semantics as mapper.
+    #   Simulation (Gazebo diff_drive at 0.5m/s): ~0.010m
+    #   Real robot: measure empirically (typically 0.02-0.08m)
+    # reverse_brake_margin_m: stop reverse this many metres early.
+    # turn_timeout_ticks: TURNING state aborts to OBSTACLE_DETECTED if it takes
+    #   longer than this many ticks (prevents infinite spin when car is jammed).
+    #   At 20Hz timer: 200 ticks = 10 seconds, 300 = 15 seconds.
+    forward_brake_margin_m: 0.015  # metres: absorbs the small IN-BLOCK overshoot only. The large turn-coast (~0.12-0.16m) is handled by the inter-block coast carry, not this margin. (2026-06-04)
+    reverse_brake_margin_m: 0.015  # metres: absorbs reverse coast. Now wired to the node (was silently ignored → code used 0.015; kept that value). Measured reverse coast_err ~0.007m avg (2026-06-04); lower toward 0.010 if reverse undershoots.
+    turn_timeout_ticks: 200        # abort turn after this many ticks (~10 sec at 20Hz)
+
+    # ── Noise tolerance (real-world vs map alignment) ──────────────────────────
+    noise_tolerance_blocks: 2      # allow ±N block map discrepancy before fail
+
+    # ── Pathfinding / Dijkstra ─────────────────────────────────────────────────
+    turn_penalty: 3.0              # extra cost per direction change in path search
+
+    # ── Status/command polling ─────────────────────────────────────────────────
+    status_write_ticks: 4          # write JSON status every N timer ticks
+    cmd_read_ticks: 4              # read JSON command every N timer ticks
+
+    # ── File paths ─────────────────────────────────────────────────────────────
+    map_file: "/media/v/Data/ros2_ws/map_output.txt"
+    status_file: "/media/v/Data/ros2_ws/nav_status.json"
+    command_file: "/media/v/Data/ros2_ws/nav_command.json"

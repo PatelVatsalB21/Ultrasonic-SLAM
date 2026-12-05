@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <title>Ultrasonic-SLAM — Live Car</title>
+  <meta name="description" content="Real-time car dashboard for Ultrasonic-SLAM: calibration, mapping, navigation, and debug log.">
+  <meta name="theme-color" content="#0f1117">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════════════════════════════════
+     CONNECTING OVERLAY (shown on first load until WS connected)
+     ══════════════════════════════════════════════════════════════════════════ -->
+<div id="connecting-overlay">
+  <div class="connect-spinner"></div>
+  <div class="connect-title">Ultrasonic-SLAM — Live Car</div>
+  <div id="connect-status-text" class="connect-url">Connecting…</div>
+  <div id="connect-ws-url" class="connect-url" style="margin-top:4px;opacity:0.6;"></div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════════════
+     MODAL (shared; content set by JS)
+     ══════════════════════════════════════════════════════════════════════════ -->
+<div id="modal-overlay" role="dialog" aria-modal="true">
+  <div class="modal-box">
+    <div class="modal-title" id="modal-title">Confirm</div>
+    <div class="modal-body" id="modal-body">Are you sure?</div>
+    <div class="modal-actions">
+      <button class="btn btn-outline btn-sm" id="modal-cancel">Cancel</button>
+      <button class="btn btn-primary btn-sm" id="modal-confirm">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast container -->
+<div id="toast-container" aria-live="polite"></div>
+
+<!-- ══════════════════════════════════════════════════════════════════════════
+     SHELL — Header bar
+     ══════════════════════════════════════════════════════════════════════════ -->
+<header id="shell-header" role="banner">
+  <span class="header-title">Ultrasonic&#8209;SLAM — Live Car</span>
+  <span class="header-spacer"></span>
+
+  <!-- Connection pill -->
+  <div id="conn-pill" class="disconnected" aria-label="Connection status">
+    <span class="dot"></span>
+    <span id="conn-pill-text">Disconnected</span>
+  </div>
+
+  <!-- Role label -->
+  <span id="role-label">Viewer</span>
+
+  <!-- Control lock -->
+  <button id="btn-ctrl-lock" title="Take or release car control" aria-label="Control lock">
+    Take Control
+  </button>
+
+  <!-- E-stop (desktop only) -->
+  <button id="btn-estop-header" aria-label="Emergency stop">⬛ STOP</button>
+</header>
+
+<!-- E-stop latched banner -->
+<div id="estop-banner" role="alert">
+  <span>⚠ EMERGENCY STOP ENGAGED</span>
+  <button id="btn-clear-estop" class="btn btn-sm" title="Confirm then clear E-stop (controller only)">
+    Clear E-Stop
+  </button>
+</div>
+
+<!-- Dirty config banner -->
+<div id="dirty-banner">
+  <span>⚠ You have unapplied config changes</span>
+  <button id="btn-dirty-apply" class="btn btn-sm btn-primary">Apply All</button>
+  <button id="btn-dirty-discard" class="btn btn-sm btn-outline">Discard</button>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════════════
+     DESKTOP TAB STRIP
+     ══════════════════════════════════════════════════════════════════════════ -->
+<nav id="tab-strip" role="tablist">
+  <button class="tab-btn active" id="tabstrip-calib" role="tab"
+          aria-controls="panel-calib" aria-selected="true"
+          onclick="UI.switchTab('calib')">
+    <span class="tab-icon">🔧</span> Calibration
+  </button>
+  <button class="tab-btn" id="tabstrip-map" role="tab"
+          aria-controls="panel-map" aria-selected="false"
+          onclick="UI.switchTab('map')">
+    <span class="tab-icon">🗺</span> Map
+    <span class="tab-badge dot-badge" id="badge-map" aria-label="Map active"></span>
+  </button>
+  <button class="tab-btn" id="tabstrip-nav" role="tab"
+          aria-controls="panel-nav" aria-selected="false"
+          onclick="UI.switchTab('nav')">
+    <span class="tab-icon">🧭</span> Navigate
+    <span class="tab-badge dot-badge" id="badge-nav" aria-label="Nav active"></span>
+  </button>
+  <button class="tab-btn" id="tabstrip-log" role="tab"
+          aria-controls="panel-log" aria-selected="false"
+          onclick="UI.switchTab('log')">
+    <span class="tab-icon">📋</span> Log
+    <span class="tab-badge" id="badge-log" aria-label="Unread warnings">0</span>
+  </button>
+</nav>
+
+<!-- ══════════════════════════════════════════════════════════════════════════
+     MAIN CONTENT
+     ══════════════════════════════════════════════════════════════════════════ -->
+<main id="main-content">
+
+  <!-- ════════════════════════════════════════════════════════════════════════
+       TAB 1 — CALIBRATION
+       ════════════════════════════════════════════════════════════════════════ -->
+  <div class="tab-panel active" id="panel-calib" role="tabpanel" aria-labelledby="tabstrip-calib">
+    <div class="two-col">
+
+      <!-- ── Left column ─────────────────────────────────────────────────── -->
+      <div class="two-col-left">
+
+        <!-- Mode check banner -->
+        <div id="calib-idle-banner" class="hidden" style="padding:10px 14px;background:rgba(251,191,36,0.1);border:1px solid rgba(251,191,36,0.3);border-radius:var(--radius-sm);font-size:12px;color:var(--arrived);display:flex;align-items:center;gap:10px;">
+          <span>⚠ Switch to Idle mode to use calibration primitives.</span>
+          <button id="btn-switch-idle" class="btn btn-sm btn-warn">Switch to Idle</button>
+        </div>
+
+        <!-- Primitive Controls -->
+        <div class="card">
+          <div class="card-title"><span class="card-title-icon">🎮</span> Primitive Controls</div>
+          <div class="primitive-grid">
+            <button class="primitive-btn" id="prim-fwd" onclick="Calib.runPrimitive('move_one_block')" title="Move forward one grid block">
+              <span class="prim-icon">⬆</span>
+              <span>Move 1 Block</span>
+            </button>
+            <button class="primitive-btn" id="prim-rev" onclick="Calib.runPrimitive('move_one_block_reverse')" title="Move backward one grid block">
+              <span class="prim-icon">⬇</span>
+              <span>Move 1 Block Rev.</span>
+            </button>
+            <button class="primitive-btn" id="prim-cw" onclick="Calib.runPrimitive('turn_90_cw')" title="Turn 90° clockwise">
+              <span class="prim-icon">↻</span>
+              <span>Turn 90° CW</span>
+            </button>
+            <button class="primitive-btn" id="prim-ccw" onclick="Calib.runPrimitive('turn_90_ccw')" title="Turn 90° counter-clockwise">
+              <span class="prim-icon">↺</span>
+              <span>Turn 90° CCW</span>
+            </button>
+          </div>
+          <div style="margin-top:12px;">
+            <button class="btn btn-outline btn-full" id="prim-stop" onclick="Calib.runPrimitive('stop')">
+              ⏹ Graceful Stop
+            </button>
+          </div>
+          <!-- Measurement helper -->
+          <div id="meas-helper" class="mt-12">
+            <div style="font-size:11px;color:var(--text-secondary);margin-bottom:4px;" id="meas-label">—</div>
+            <div id="meas-value">—</div>
+          </div>
+        </div>
+
+        <!-- Live Telemetry -->
+        <div class="card stale-overlay" id="telem-card">
+          <div class="card-title"><span class="card-title-icon">📡</span> Live Telemetry</div>
+
+          <!-- Ultrasonic sensors -->
+          <div style="font-size:10px;font-weight:600;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.8px;margin-bottom:8px;">Ultrasonic Sensors (m)</div>
+          <div class="sensor-bars" id="sensor-bars">
+            <div class="sensor-row">
+              <span class="sensor-label">Front</span>
+              <div class="sensor-bar-track"><div class="sensor-bar-fill" id="bar-front"></div></div>
+              <span class="sensor-val" id="val-front">—</span>
+            </div>
+            <div class="sensor-row">
+              <span class="sensor-label">Front-L</span>
+              <div class="sensor-bar-track"><div class="sensor-bar-fill" id="bar-fl"></div></div>
+              <span class="sensor-val" id="val-fl">—</span>
+            </div>
+            <div class="sensor-row">
+              <span class="sensor-label">Front-R</span>
+              <div class="sensor-bar-track"><div class="sensor-bar-fill" id="bar-fr"></div></div>
+              <span class="sensor-val" id="val-fr">—</span>
+            </div>
+            <div class="sensor-row">
+              <span class="sensor-label">Left</span>
+              <div class="sensor-bar-track"><div class="sensor-bar-fill" id="bar-left"></div></div>
+              <span class="sensor-val" id="val-left">—</span>
+            </div>
+            <div class="sensor-row">
+              <span class="sensor-label">Right</span>
+              <div class="sensor-bar-track"><div class="sensor-bar-fill" id="bar-right"></div></div>
+              <span class="sensor-val" id="val-right">—</span>
+            </div>
+          </div>
+
+          <div class="separator"></div>
+
+          <!-- Compass + yaw -->
+          <div id="compass-wrap">
+            <svg id="compass-svg" viewBox="0 0 72 72" xmlns="http://www.w3.org/2000/svg" aria-label="Heading compass">
+              <!-- Dial -->
+              <circle cx="36" cy="36" r="33" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="2"/>
+              <!-- Cardinal marks -->
+              <text x="36" y="8" fill="#9aa0b0" font-size="8" text-anchor="middle" font-family="sans-serif">N</text>
+              <text x="36" y="68" fill="#9aa0b0" font-size="8" text-anchor="middle" font-family="sans-serif">S</text>
+              <text x="6" y="39" fill="#9aa0b0" font-size="8" text-anchor="middle" font-family="sans-serif">W</text>
+              <text x="66" y="39" fill="#9aa0b0" font-size="8" text-anchor="middle" font-family="sans-serif">E</text>
+              <!-- Needle group — rotated by JS -->
+              <g id="compass-needle" transform="rotate(0,36,36)">
+                <polygon points="36,12 33,36 39,36" fill="#4f8cff" opacity="0.9"/>
+                <polygon points="36,60 33,36 39,36" fill="#e74c3c" opacity="0.7"/>
+                <circle cx="36" cy="36" r="3" fill="#e8eaed"/>
+              </g>
+            </svg>
+            <div id="yaw-readout">
+              <div class="yaw-deg"><span id="val-yaw-deg">0.0</span>°</div>
+              <div class="yaw-rad text-muted text-sm"><span id="val-yaw-rad">0.000</span> rad</div>
+            </div>
+          </div>
+
+          <div class="separator"></div>
+
+          <!-- Odometry + encoders -->
+          <div class="telem-grid">
+            <div class="telem-box">
+              <div class="telem-val" id="val-odom">0.00</div>
+              <div class="telem-lbl">Odometry (m)</div>
+            </div>
+            <div class="telem-box">
+              <div class="telem-val" id="val-odom-delta" style="font-size:15px;">—</div>
+              <div class="telem-lbl">Last Move Δ (m)</div>
+            </div>
+            <div class="telem-box">
+              <div class="telem-val" id="val-enc-l" style="font-size:15px;">0</div>
+              <div class="telem-lbl">Enc Left (ticks)</div>
+            </div>
+            <div class="telem-box">
+              <div class="telem-val" id="val-enc-r" style="font-size:15px;">0</div>
+              <div class="telem-lbl">Enc Right (ticks)</div>
+            </div>
+            <div class="telem-box">
+              <div class="telem-val" id="val-cmd-lin" style="font-size:15px;">0.00</div>
+              <div class="telem-lbl">Cmd Lin (m/s)</div>
+            </div>
+            <div class="telem-box">
+              <div class="telem-val" id="val-cmd-ang" style="font-size:15px;">0.00</div>
+              <div class="telem-lbl">Cmd Ang (r/s)</div>
+            </div>
+          </div>
+
+          <div class="separator"></div>
+
+          <!-- Effective margins -->
+          <div style="font-size:10px;font-weight:600;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.8px;margin-bottom:8px;">Effective Safety Margins</div>
+          <div>
+            <div class="margin-row"><span class="margin-key">Min Safe Front</span><span class="margin-val" id="marg-front">—</span></div>
+            <div class="margin-row"><span class="margin-key">Min Safe Side</span><span class="margin-val" id="marg-side">—</span></div>
+            <div class="margin-row"><span class="margin-key">Brake</span><span class="margin-val" id="marg-brake">—</span></div>
+            <div class="margin-row"><span class="margin-key">Rev Brake</span><span class="margin-val" id="marg-rev-brake">—</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Right column — Config Editor ───────────────────────────────── -->
+      <div class="two-col-right">
+        <div class="card" style="flex:1;overflow-y:auto;">
+          <div class="card-title"><span class="card-title-icon">⚙</span> Config Editor
+            <span style="margin-left:auto;display:flex;gap:8px;">
+              <button class="btn btn-sm btn-outline" id="btn-cfg-revert" title="Reload config from car">↩ Revert</button>
+              <button class="btn btn-sm btn-outline" id="btn-cfg-import" title="Import config JSON">⬆ Import</button>
+              <button class="btn btn-sm btn-outline" id="btn-cfg-export" title="Export config JSON + C">⬇ Export</button>
+            </span>
+          </div>
+          <!-- Global apply -->
+          <div style="margin-bottom:14px;display:flex;gap:8px;align-items:center;">
+            <button class="btn btn-primary btn-sm" id="btn-cfg-apply-all">✓ Apply All</button>
+            <span id="cfg-status" class="text-muted text-sm">—</span>
+          </div>
+
+          <!-- Config groups — rendered by JS from CONFIG_GROUPS -->
+          <div id="config-editor-groups">
+            <!-- Populated by app.js Calib.renderConfigEditor() -->
+          </div>
+
+          <!-- Hidden file input for import -->
+          <input type="file" id="cfg-import-input" accept=".json" style="display:none">
+        </div>
+        <!-- OTA Flash Card -->
+        <div class="card" style="margin-top:12px;">
+          <div class="card-title"><span class="card-title-icon">☁</span> OTA Update</div>
+          <div style="font-size:12px;color:var(--text-secondary);margin-bottom:12px;">Upload compiled firmware or LittleFS directly to the ESP32.</div>
+          
+          <div style="display:flex;gap:8px;margin-bottom:12px;">
+            <button class="btn btn-sm btn-outline" style="flex:1" onclick="document.getElementById('ota-fw-input').click()">Flash firmware.bin</button>
+            <button class="btn btn-sm btn-outline" style="flex:1" onclick="document.getElementById('ota-fs-input').click()">Flash littlefs.bin</button>
+          </div>
+          
+          <input type="file" id="ota-fw-input" accept=".bin" style="display:none" onchange="OTA.uploadFile(this, 'firmware.bin')">
+          <input type="file" id="ota-fs-input" accept=".bin" style="display:none" onchange="OTA.uploadFile(this, 'littlefs.bin')">
+          
+          <div id="ota-progress-container" style="display:none;">
+            <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px;">
+              <span id="ota-status-text">Uploading...</span>
+              <span id="ota-percent">0%</span>
+            </div>
+            <div style="width:100%;height:6px;background:rgba(255,255,255,0.1);border-radius:3px;overflow:hidden;">
+              <div id="ota-progress-bar" style="width:0%;height:100%;background:var(--primary);transition:width 0.2s;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ════════════════════════════════════════════════════════════════════════
+       TAB 2 — MAP
+       ════════════════════════════════════════════════════════════════════════ -->
+  <div class="tab-panel" id="panel-map" role="tabpanel" aria-labelledby="tabstrip-map">
+    <div class="two-col">
+
+      <!-- ── Left: Canvas ────────────────────────────────────────────────── -->
+      <div class="two-col-left" style="min-height:400px;">
+        <div class="canvas-container" id="map-canvas-container" style="flex:1;">
+          <canvas id="grid-canvas" aria-label="Live map grid"></canvas>
+          <!-- Canvas control buttons -->
+          <div class="canvas-controls">
+            <button class="canvas-btn" id="btn-recenter" onclick="GridRenderer.recenterOnCar()" title="Recenter on car">⊙ Car</button>
+            <button class="canvas-btn" id="btn-fit" onclick="GridRenderer.fitToMap()" title="Fit entire map">⊞ Fit</button>
+          </div>
+          <!-- Legend -->
+          <div class="grid-legend">
+            <div class="legend-item"><div class="legend-swatch" style="background:var(--unknown);border:1px solid rgba(255,255,255,0.1)"></div>Unknown</div>
+            <div class="legend-item"><div class="legend-swatch" style="background:var(--free)"></div>Free</div>
+            <div class="legend-item"><div class="legend-swatch" style="background:var(--wall)"></div>Wall</div>
+            <div class="legend-item"><div class="legend-swatch" style="background:var(--car)"></div>Car</div>
+            <div class="legend-item"><div class="legend-swatch" style="background:var(--path)"></div>Path</div>
+            <div class="legend-item"><div class="legend-swatch" style="background:var(--target)"></div>Target</div>
+          </div>
+          <!-- Cell hover tooltip -->
+          <div id="cell-tooltip"></div>
+          <!-- Reconnecting overlay -->
+          <div class="canvas-overlay" id="map-canvas-overlay">
+            <div class="connect-spinner" style="width:32px;height:32px;border-width:2px;"></div>
+            <span>Loading map…</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Right: Map Controls ─────────────────────────────────────────── -->
+      <div class="two-col-right">
+        <!-- Mode selector -->
+        <div class="card">
+          <div class="card-title"><span class="card-title-icon">📡</span> Mapping Mode</div>
+          <div class="mode-radio-group">
+            <label class="mode-radio-label" id="mode-offline-label">
+              <input type="radio" name="map-mode" value="map_offline" id="radio-offline" onchange="MapTab.onModeChange('map_offline')">
+              <div>
+                <div style="font-weight:600;">Offline</div>
+                <div style="font-size:10px;color:var(--text-secondary);margin-top:2px;">Bounded by device RAM; stops when full</div>
+              </div>
+            </label>
+            <label class="mode-radio-label selected" id="mode-hybrid-label">
+              <input type="radio" name="map-mode" value="map_hybrid" checked id="radio-hybrid" onchange="MapTab.onModeChange('map_hybrid')">
+              <div>
+                <div style="font-weight:600;">Hybrid</div>
+                <div style="font-size:10px;color:var(--text-secondary);margin-top:2px;">Flushes chunks to server; unbounded</div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <!-- Controls Card -->
+        <div class="card">
+          <div class="card-title"><span class="card-title-icon">▶</span> Mapping Control</div>
+          <div class="btn-group" style="margin-bottom:10px;">
+            <button class="btn btn-mapper" id="btn-map-start" onclick="MapTab.startMapping()">
+              <span class="btn-text">▶ Start Mapping</span><div class="spinner"></div>
+            </button>
+            <button class="btn btn-outline" id="btn-map-stop" onclick="MapTab.stopMapping()" disabled>■ Stop</button>
+          </div>
+          <div style="display:flex; align-items:center; margin-top:8px;">
+            <input type="checkbox" id="chk-explore-unknown" onchange="MapTab.toggleExplore(this.checked)" />
+            <label for="chk-explore-unknown" style="margin-left:6px; font-size:14px; cursor:pointer;">Explore Unknown Cells</label>
+          </div>
+        </div>
+
+        <!-- Mapper Status Card -->
+        <div class="card">
+          <div class="card-title">Mapper Status</div>
+          <div class="status-item">
+            <span class="status-label">Connection</span>
+            <span class="status-value" id="mapperConnStatus"><span
+                class="indicator indicator-idle"></span>Waiting</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">ROS</span>
+            <span class="status-value" id="mapperRosStatus"><span class="indicator indicator-idle"></span>—</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">State</span>
+            <span class="status-value state-idle" id="mapperState">IDLE</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">Direction</span>
+            <span class="status-value" id="mapperDirection">—</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">Position</span>
+            <span class="status-value" id="mapperPos">—</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">Blocks Moved</span>
+            <span class="status-value" id="mapperBlocks">—</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">Heading</span>
+            <span class="status-value" id="mapperHeading">—</span>
+          </div>
+        </div>
+
+        <!-- Sensors Card -->
+        <div class="card">
+          <div class="card-title">Sensors</div>
+          <div class="sensor-bars">
+            <div class="sensor-row">
+              <span class="sensor-label">Front</span>
+              <div class="sensor-bar-track">
+                <div class="sensor-bar-fill" id="sensorFrontBar" style="width:0%;background:var(--success)"></div>
+              </div>
+              <span class="sensor-value" id="sensorFront">—</span>
+            </div>
+            <div class="sensor-row">
+              <span class="sensor-label">Front-L</span>
+              <div class="sensor-bar-track">
+                <div class="sensor-bar-fill" id="sensorFLBar" style="width:0%;background:var(--success)"></div>
+              </div>
+              <span class="sensor-value" id="sensorFL">—</span>
+            </div>
+            <div class="sensor-row">
+              <span class="sensor-label">Front-R</span>
+              <div class="sensor-bar-track">
+                <div class="sensor-bar-fill" id="sensorFRBar" style="width:0%;background:var(--success)"></div>
+              </div>
+              <span class="sensor-value" id="sensorFR">—</span>
+            </div>
+            <div class="sensor-row">
+              <span class="sensor-label">Left</span>
+              <div class="sensor-bar-track">
+                <div class="sensor-bar-fill" id="sensorLeftBar" style="width:0%;background:var(--success)"></div>
+              </div>
+              <span class="sensor-value" id="sensorLeft">—</span>
+            </div>
+            <div class="sensor-row">
+              <span class="sensor-label">Right</span>
+              <div class="sensor-bar-track">
+                <div class="sensor-bar-fill" id="sensorRightBar" style="width:0%;background:var(--success)"></div>
+              </div>
+              <span class="sensor-value" id="sensorRight">—</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Map Stats Card -->
+        <div class="card">
+          <div class="card-title">Map Coverage</div>
+          <div class="stat-grid">
+            <div class="stat-box">
+              <div class="sval" id="statFree" style="color:var(--mapper-accent)">—</div>
+              <div class="slbl">Free Cells</div>
+            </div>
+            <div class="stat-box">
+              <div class="sval" id="statWall" style="color:var(--wall)">—</div>
+              <div class="slbl">Wall Cells</div>
+            </div>
+            <div class="stat-box">
+              <div class="sval" id="statUnknown" style="color:var(--text-secondary)">—</div>
+              <div class="slbl">Unknown</div>
+            </div>
+            <div class="stat-box">
+              <div class="sval" id="statExplored" style="color:var(--success)">—</div>
+              <div class="slbl">Explored %</div>
+            </div>
+          </div>
+          <div style="margin-top:12px;">
+            <div
+              style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-secondary);margin-bottom:4px;">
+              <span>Coverage</span>
+              <span id="coveragePct">0%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="progressFill" style="width:0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Flush chip -->
+        <div id="flush-chip">
+          <div class="flush-dot"></div>
+          <span>Flushing chunk → server… (<span id="flush-count">0</span> sent)</span>
+        </div>
+
+        <!-- Seam note (one-time dismissable) -->
+        <div id="seam-note" class="hidden" style="padding:10px 14px;background:rgba(6,182,212,0.08);border:1px solid rgba(6,182,212,0.25);border-radius:var(--radius-sm);font-size:11px;color:var(--mapper-accent);display:flex;gap:8px;align-items:flex-start;">
+          <span style="flex:1;">ℹ Hybrid stitching aligns by reported pose; expect minor seam drift on real hardware.</span>
+          <button onclick="this.closest('#seam-note').classList.add('hidden')" style="background:none;border:none;color:var(--mapper-accent);font-size:14px;cursor:pointer;flex-shrink:0;">✕</button>
+        </div>
+
+        <!-- Map full banner -->
+        <div id="map-full-banner" class="hidden" role="alert">
+          ⚠ Local map full — mapping stopped. Download the map.
+        </div>
+
+        <!-- Download / Upload -->
+        <div class="card">
+          <div class="card-title"><span class="card-title-icon">💾</span> Map Files</div>
+          <div class="btn-group" style="margin-bottom:10px;">
+            <button class="btn btn-outline" id="btn-map-dl" onclick="MapTab.downloadMap()">⬇ Download Map</button>
+            <button class="btn btn-outline" id="btn-map-ul" onclick="MapTab.triggerUpload()">⬆ Upload Map</button>
+          </div>
+          <div class="upload-error" id="map-upload-error"></div>
+          <input type="file" id="map-upload-input" accept=".txt" style="display:none">
+        </div>
+
+        <!-- Manual jog override -->
+        <div class="card jog-card">
+          <div class="card-title"><span class="card-title-icon">🕹</span> Manual Jog Override
+            <span style="margin-left:auto;font-size:10px;color:var(--text-secondary);font-weight:400;">Hold to drive</span>
+          </div>
+          <div class="jog-confirm-note" id="map-jog-note">⚠ Manual jog overrides autonomous mapping.</div>
+          <div style="display:flex;justify-content:center;margin-top:8px;">
+            <div class="dpad-wrap">
+              <div class="dpad-row">
+                <div style="width:52px;height:52px;"></div>
+                <button class="dpad-btn" id="map-jog-fwd" data-tab="map" data-dir="fwd" title="Forward">▲</button>
+                <div style="width:52px;height:52px;"></div>
+              </div>
+              <div class="dpad-row">
+                <button class="dpad-btn" id="map-jog-left" data-tab="map" data-dir="left" title="Turn Left">◄</button>
+                <div class="dpad-btn dpad-center" style="opacity:0.3;cursor:default;">◉</div>
+                <button class="dpad-btn" id="map-jog-right" data-tab="map" data-dir="right" title="Turn Right">►</button>
+              </div>
+              <div class="dpad-row">
+                <div style="width:52px;height:52px;"></div>
+                <button class="dpad-btn" id="map-jog-rev" data-tab="map" data-dir="rev" title="Reverse">▼</button>
+                <div style="width:52px;height:52px;"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ════════════════════════════════════════════════════════════════════════
+       TAB 3 — NAVIGATE
+       ════════════════════════════════════════════════════════════════════════ -->
+  <div class="tab-panel" id="panel-nav" role="tabpanel" aria-labelledby="tabstrip-nav">
+    <div class="two-col">
+
+      <!-- ── Left: Canvas ────────────────────────────────────────────────── -->
+      <div class="two-col-left" style="min-height:400px;">
+        <div class="canvas-container" id="nav-canvas-container" style="flex:1;">
+          <!-- Same canvas element is moved here by JS when nav tab is active -->
+          <div id="nav-canvas-placeholder" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:var(--text-secondary);font-size:12px;">
+            Load a map to see the grid
+          </div>
+          <!-- Canvas control buttons (cloned when canvas moved here) -->
+          <div class="canvas-controls" id="nav-canvas-controls" style="display:none;">
+            <button class="canvas-btn" onclick="GridRenderer.recenterOnCar()" title="Recenter on car">⊙ Car</button>
+            <button class="canvas-btn" onclick="GridRenderer.fitToMap()" title="Fit entire map">⊞ Fit</button>
+          </div>
+          <!-- Legend -->
+          <div class="grid-legend" id="nav-canvas-legend" style="display:none;">
+            <div class="legend-item"><div class="legend-swatch" style="background:var(--unknown);border:1px solid rgba(255,255,255,0.1)"></div>Unknown</div>
+            <div class="legend-item"><div class="legend-swatch" style="background:var(--free)"></div>Free</div>
+            <div class="legend-item"><div class="legend-swatch" style="background:var(--wall)"></div>Wall</div>
+            <div class="legend-item"><div class="legend-swatch" style="background:var(--car)"></div>Car</div>
+            <div class="legend-item"><div class="legend-swatch" style="background:var(--path)"></div>Path</div>
+            <div class="legend-item"><div class="legend-swatch" style="background:var(--set-pos)"></div>Start</div>
+            <div class="legend-item"><div class="legend-swatch" style="background:var(--target)"></div>Target</div>
+          </div>
+          <div id="cell-tooltip-nav"></div>
+        </div>
+
+        <!-- Status chips -->
+        <div class="chips-strip" id="nav-chips" style="padding:0 0 8px 0;">
+          <span class="status-chip chip-info" id="chip-nav-state">State: —</span>
+          <span class="status-chip" id="chip-path-len" style="display:none;">Path: — cells</span>
+          <span class="status-chip chip-warn" id="chip-replanning" style="display:none;">🔄 Re-planning…</span>
+        </div>
+
+        <!-- Blocked banner -->
+        <div id="nav-blocked-banner" role="alert">
+          ⛔ No path to target — it may be walled off or unknown.
+          <div style="margin-top:8px;">
+            <button class="btn btn-sm btn-outline" onclick="NavTab.clearTarget()">Set New Target</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Right: Guided flow ──────────────────────────────────────────── -->
+      <div class="two-col-right">
+
+        <!-- Guided flow card -->
+        <div class="card">
+          <div class="card-title"><span class="card-title-icon">🧭</span> Navigation Setup</div>
+          <div class="nav-flow">
+
+            <!-- Step 1: Load map -->
+            <div class="flow-step active" id="nav-step-1">
+              <div class="flow-step-num">1</div>
+              <div class="flow-step-content">
+                <div class="flow-step-title">Load Map</div>
+                <div class="flow-step-desc">Use the current on-device map or upload a saved map.</div>
+                <div class="btn-group">
+                  <button class="btn btn-sm btn-primary" id="btn-nav-use-current" onclick="NavTab.useCurrentMap()">Use Current</button>
+                  <button class="btn btn-sm btn-outline" id="btn-nav-upload" onclick="NavTab.triggerUpload()">Upload Map</button>
+                </div>
+                <input type="file" id="nav-upload-input" accept=".txt" style="display:none">
+                <div class="upload-error" id="nav-upload-error"></div>
+              </div>
+            </div>
+
+            <!-- Step 2: Set start cell -->
+            <div class="flow-step" id="nav-step-2">
+              <div class="flow-step-num">2</div>
+              <div class="flow-step-content">
+                <div class="flow-step-title">Set Start Cell</div>
+                <div class="flow-step-desc">Tap the car's real starting cell on the map.</div>
+                <button class="btn btn-sm btn-setpos" id="btn-nav-set-start" onclick="NavTab.enterSetStartMode()" disabled>
+                  👆 Tap Start Cell
+                </button>
+                <div id="start-cell-val" class="text-muted text-sm mt-8">Not set</div>
+              </div>
+            </div>
+
+            <!-- Step 3: Choose objective -->
+            <div class="flow-step" id="nav-step-3">
+              <div class="flow-step-num">3</div>
+              <div class="flow-step-content">
+                <div class="flow-step-title">Choose Objective</div>
+                <div id="nav-obj-pt" style="margin-bottom:8px;">
+                  <div class="flow-step-desc">Tap a free cell on the map to set the target.</div>
+                  <div id="target-cell-val" class="text-muted text-sm">No target set</div>
+                </div>
+                <div class="coverage-toggle-wrap">
+                  <label class="field-bool" title="Toggle full-coverage mode">
+                    <input type="checkbox" id="nav-coverage-toggle" onchange="NavTab.onCoverageToggle(this.checked)">
+                    <span class="slider"></span>
+                  </label>
+                  <span>Full Coverage Scan</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Step 4: Drive -->
+            <div class="flow-step" id="nav-step-4">
+              <div class="flow-step-num">4</div>
+              <div class="flow-step-content">
+                <div class="flow-step-title">Drive</div>
+                <div class="btn-group">
+                  <button class="btn btn-success btn-sm" id="btn-nav-start" onclick="NavTab.startNav()" disabled>▶ Start Nav</button>
+                  <button class="btn btn-outline btn-sm" id="btn-nav-stop" onclick="NavTab.stopNav()" disabled>⏹ Stop</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Nav stats card -->
+          <div class="status-panel mt-12 card" id="nav-stats-card" style="display:none; padding:12px; margin-bottom:12px;">
+            <div class="status-header">
+              <span class="indicator" id="nav-indicator"></span>
+              Navigation Status
+            </div>
+            <div class="status-item">
+              <span class="status-label">State</span>
+              <span class="status-value state-idle" id="navState">IDLE</span>
+            </div>
+            <div class="status-item">
+              <span class="status-label">Mode</span>
+              <span class="status-value" id="navMode">--</span>
+            </div>
+            <div class="status-item">
+              <span class="status-label">Car Position</span>
+              <span class="status-value" id="carPos">--</span>
+            </div>
+            <div class="status-item">
+              <span class="status-label">Car Heading</span>
+              <span class="status-value" id="carHeading">--</span>
+            </div>
+            <div class="status-item">
+              <span class="status-label">Target</span>
+              <span class="status-value" id="navTarget">--</span>
+            </div>
+            <div class="status-item">
+              <span class="status-label">Path Length</span>
+              <span class="status-value" id="navPathLen">--</span>
+            </div>
+          </div>
+          <!-- Jog override -->
+        <div class="card jog-card">
+          <div class="card-title"><span class="card-title-icon">🕹</span> Manual Jog Override
+            <span style="margin-left:auto;font-size:10px;color:var(--text-secondary);font-weight:400;">Hold to drive</span>
+          </div>
+          <div class="jog-confirm-note" id="nav-jog-note">⚠ Manual jog stops autonomous navigation.</div>
+          <div style="display:flex;justify-content:center;margin-top:8px;">
+            <div class="dpad-wrap">
+              <div class="dpad-row">
+                <div style="width:52px;height:52px;"></div>
+                <button class="dpad-btn" id="nav-jog-fwd" data-tab="nav" data-dir="fwd" title="Forward">▲</button>
+                <div style="width:52px;height:52px;"></div>
+              </div>
+              <div class="dpad-row">
+                <button class="dpad-btn" id="nav-jog-left" data-tab="nav" data-dir="left" title="Turn Left">◄</button>
+                <div class="dpad-btn dpad-center" style="opacity:0.3;cursor:default;">◉</div>
+                <button class="dpad-btn" id="nav-jog-right" data-tab="nav" data-dir="right" title="Turn Right">►</button>
+              </div>
+              <div class="dpad-row">
+                <div style="width:52px;height:52px;"></div>
+                <button class="dpad-btn" id="nav-jog-rev" data-tab="nav" data-dir="rev" title="Reverse">▼</button>
+                <div style="width:52px;height:52px;"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ════════════════════════════════════════════════════════════════════════
+       TAB 4 — LOG
+       ════════════════════════════════════════════════════════════════════════ -->
+  <div class="tab-panel" id="panel-log" role="tabpanel" aria-labelledby="tabstrip-log">
+    <div class="single-col">
+      <div class="card" style="flex:1;">
+        <div class="card-title"><span class="card-title-icon">📋</span> Debug Log</div>
+
+        <div id="log-toolbar">
+          <!-- Level filter segmented control -->
+          <div class="seg-ctrl" role="group" aria-label="Log level filter">
+            <button class="seg-btn active" id="lf-all" onclick="LogTab.setLevelFilter('all')">All</button>
+            <button class="seg-btn" id="lf-info" onclick="LogTab.setLevelFilter('info')">Info</button>
+            <button class="seg-btn" id="lf-warn" onclick="LogTab.setLevelFilter('warn')">Warn</button>
+            <button class="seg-btn" id="lf-state" onclick="LogTab.setLevelFilter('state')">State</button>
+          </div>
+
+          <!-- Tag / text filter -->
+          <input type="text" id="log-tag-filter" placeholder="Filter by tag or message…" oninput="LogTab.onTagFilter(this.value)">
+
+          <!-- Auto-scroll toggle -->
+          <button class="btn btn-outline btn-sm" id="btn-log-autoscroll" onclick="LogTab.toggleAutoScroll()" title="Toggle auto-scroll">
+            ⬇ Auto-scroll
+          </button>
+
+          <button class="btn btn-outline btn-sm" id="btn-log-clear" onclick="LogTab.clearView()">🗑 Clear View</button>
+          <button class="btn btn-outline btn-sm" id="btn-log-dl" onclick="LogTab.downloadLog()">⬇ Download Log</button>
+        </div>
+
+        <!-- Console -->
+        <div id="log-console" role="log" aria-label="Debug log console" aria-live="off">
+          <!-- Log rows inserted by JS -->
+        </div>
+
+        <!-- New-entries pill -->
+        <div id="log-new-pill" onclick="LogTab.jumpToBottom()" role="button" tabindex="0" aria-label="Jump to bottom">
+          ▼ <span id="log-new-count">0</span> new
+        </div>
+      </div>
+    </div>
+  </div>
+
+</main><!-- /#main-content -->
+
+<!-- ══════════════════════════════════════════════════════════════════════════
+     PHONE BOTTOM TAB BAR
+     ══════════════════════════════════════════════════════════════════════════ -->
+<nav id="bottom-tab-bar" role="tablist">
+  <button class="btab-btn active" id="btab-calib" onclick="UI.switchTab('calib')" role="tab">
+    <span class="btab-icon">🔧</span>
+    <span>Calibrate</span>
+  </button>
+  <button class="btab-btn" id="btab-map" onclick="UI.switchTab('map')" role="tab">
+    <span class="btab-icon">🗺</span>
+    <span>Map</span>
+    <span class="btab-badge" id="btab-badge-map"></span>
+  </button>
+  <button class="btab-btn" id="btab-nav" onclick="UI.switchTab('nav')" role="tab">
+    <span class="btab-icon">🧭</span>
+    <span>Navigate</span>
+    <span class="btab-badge" id="btab-badge-nav"></span>
+  </button>
+  <button class="btab-btn" id="btab-log" onclick="UI.switchTab('log')" role="tab">
+    <span class="btab-icon">📋</span>
+    <span>Log</span>
+    <span class="btab-badge" id="btab-badge-log"></span>
+  </button>
+</nav>
+
+<!-- E-stop FAB (phone fixed) -->
+<button id="btn-estop-fab" aria-label="Emergency stop">
+  <span class="fab-icon">⬛</span>
+  <span>STOP</span>
+</button>
+
+<script src="app.js"></script>
+</body>
+</html>

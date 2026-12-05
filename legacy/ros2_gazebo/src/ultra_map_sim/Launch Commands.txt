@@ -1,0 +1,80 @@
+# UltraMapSim Launch Commands & Workflow Guide
+
+============================================================
+1. ULTRA SLAM (MAPPER)
+============================================================
+
+Option A: All-in-One Single-Command (Recommended)
+-------------------------------------------------
+cd ~/ros2_ws
+source install/setup.bash
+# Launches Gazebo in maze room, starts mapper, auto-publishes /start_mapping after 5s,
+# and starts the web dashboard on port 8081:
+ros2 launch ultra_map_sim sim.launch.py world:=maze autostart:=true dashboard:=true gui:=true
+
+Open web dashboard: http://localhost:8081
+
+Headless Mode (Low CPU/RAM for VMs):
+ros2 launch ultra_map_sim sim.launch.py world:=maze gui:=false autostart:=true dashboard:=true
+
+
+Option B: Classic Multi-Terminal Workflow
+-----------------------------------------
+Terminal 1: (Sim + Mapper)
+cd ~/ros2_ws
+source install/setup.bash
+ros2 launch ultra_map_sim sim.launch.py world:=curved_o_shape
+
+Terminal 2: (Start Mapping Trigger)
+cd ~/ros2_ws
+source install/setup.bash
+ros2 topic pub /start_mapping std_msgs/msg/Bool "data: true" --once
+
+Terminal 3: (Web Dashboard Server)
+cd ~/ros2_ws
+source install/setup.bash
+python3 src/ultra_map_sim/web/nav_server.py --port 8081
+
+
+============================================================
+2. ULTRA NAV (NAVIGATOR)
+============================================================
+
+Option A: All-in-One Single-Command (Recommended)
+-------------------------------------------------
+cd ~/ros2_ws
+source install/setup.bash
+# Launches Gazebo with matching room and spawn pose, starts navigator,
+# and boots web dashboard on port 8080:
+ros2 launch ultra_map_sim nav.launch.py world:=h_shape_3x dashboard:=true gui:=true
+
+Open web dashboard: http://localhost:8080
+
+
+Option B: Classic Multi-Terminal Workflow
+-----------------------------------------
+Terminal 1: (Navigator + Gazebo)
+cd ~/ros2_ws
+source install/setup.bash
+ros2 launch ultra_map_sim nav.launch.py world:=h_shape_3x
+
+Terminal 2: (Web Dashboard Server)
+cd ~/ros2_ws
+source install/setup.bash
+python3 src/ultra_map_sim/web/nav_server.py --port 8080
+
+
+============================================================
+3. VISUALIZATION IN RVIZ2
+============================================================
+ros2 launch ultra_map_sim map_view.launch.py world:=maze gui:=false
+
+
+============================================================
+4. PROCESS CLEANUP & KILL COMMANDS
+============================================================
+pkill -9 gz
+pkill -9 gazebo
+pkill -9 -f ultra_mapper_node
+pkill -9 -f ultra_nav_node
+pkill -9 -f nav_server.py

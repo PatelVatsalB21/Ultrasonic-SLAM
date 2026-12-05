@@ -1,0 +1,38 @@
+controller_manager:
+  ros__parameters:
+    update_rate: 50  # MATCHES URDF PLUGIN UPDATE RATE (was 100)
+    use_sim_time: true
+
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+
+    diff_drive_controller:
+      type: diff_drive_controller/DiffDriveController
+
+    servo_position_controller:
+      type: forward_command_controller/ForwardCommandController
+
+diff_drive_controller:
+  ros__parameters:
+    left_wheel_names: ["left_front_wheel_joint", "left_rear_wheel_joint"]
+    right_wheel_names: ["right_front_wheel_joint", "right_rear_wheel_joint"]
+
+    base_frame_id: base_footprint  # Was base_link (or missing)
+    enable_odom_tf: true           # Ensure this is true
+    
+    wheel_separation: 0.28  # MATCHES URDF (0.14 left + 0.14 right)
+    wheel_radius: 0.05      # MATCHES URDF
+    
+    # REMOVE COVARIANCE PARAMETERS TO PREVENT CRASH
+    # pose_covariance_diagonal: ... 
+    # twist_covariance_diagonal: ...
+    
+    publish_rate: 50.0
+    cmd_vel_timeout: 0.5
+    base_frame_id: base_link
+    use_stamped_vel: false
+
+servo_position_controller:
+  ros__parameters:
+    joints: ["servo_joint"]
+    interface_name: position

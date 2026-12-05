@@ -1,0 +1,94 @@
+ultra_mapper:
+  ros__parameters:
+
+    # ── Motion control ─────────────────────────────────────────────────────────
+    speed: 0.5                       # m/s linear forward command
+    min_safe_dist: 0.30              # front stop-before-wall threshold (m)
+    min_safe_dist_side: 0.10         # side obstacle threshold (m)
+    min_safe_dist_front: 0.25        # front-left/right diagonal threshold (m). Tightened 0.20→0.25 (2026-06-25): the looser 0.20 let the car graze/stick to the wall while turning at the passage mouth, leaving a gap. Larger = keeps more diagonal clearance, reacts to the corner earlier.
+    corner_front_block_max: 1.0      # a diagonal "corner" halts the sweep ONLY if front_dist <= this (m). Stops the robot turning into passage-mode ~2 rows early when the front-diagonal grazes an obstacle EDGE while straight-ahead is wide open (H-passage 18→16 rows). Set 99 to restore old always-stop corner behavior.
+    explore_pose_anchored: true      # EXPLORE_UNKNOWN forward blocks gate on absolute-pose progress to the target cell's ideal centre (lattice-locked like MOVE_FORWARD) instead of the raw encoder gate. The old encoder gate discarded post-stop coast → ~0.35 m physical per cell vs 0.30 m in normal mapping (~16% overtravel: U-side mapped short + corridor over-run/crash). false = legacy raw-encoder gate.
+
+    # ── Boot corner-align (analytic wall-referenced origin, mirrors ultra_nav) ──
+    # At map start, DETECT the start corner by ranging each cardinal (turn to face it, read the front sensor) and DEFINE the metric origin analytically from the two perpendicular walls — so the whole map is built wall-referenced. Unlike nav (which looks the corner up in a loaded map), the mapper detects it. We do NOT physically drive into the corner: with no rear sensor + ~0.18 m turn skid, the analytic origin is strictly more reliable (immune to placement error and skid). Robot just needs to start roughly inside its start cell.
+    corner_align_enable: false        # false = origin at the spawn pose (old behaviour). Triggers a short autonomous turn sequence at map start.
+    corner_align_wall_conv_m: 0.35   # distance from a free-cell CENTRE to its adjacent WALL-cell face. MUST match the convention nav uses for the same room so map & nav lattices agree by construction.
+    corner_align_front_mount_m: 0.15 # forward mount offset of the FRONT ultrasonic (URDF: x=0.15).
+    corner_align_settle_ticks: 8     # ticks to hold still and AVERAGE the front range when facing each cardinal.
+    corner_detect_m: 0.60            # facing a cardinal, a front reading below this counts that direction as a corner wall. Above it = open (no wall there).
+
+    # ── Run-time wall-snap (drift bounding, KNOWN walls only) ───────────────────
+    # Same as nav's wall-snap, with the mapper guard: snap ONLY to a cell already committed as a wall — never the in-progress frontier. Bounds dead-reckoning drift as the map is built. NO-OP in sim unless drift is injected (below).
+    wall_snap_enable: false          # master switch. false = no correction (default; protects the tuned mapper). On for hardware, or with drift_inject_* to validate in sim.
+    wall_snap_k: 0.5                 # complementary-filter gain on the measured error (0..1). Small = gentle trim; 1.0 = hard snap.
+    wall_snap_min_m: 0.10            # near edge of the HC-SR04 reliable band.
+    wall_snap_max_m: 1.0             # anchor only to NEAR walls (HC-SR04 best regime).
+    wall_snap_gate_m: 0.5            # reject correction if |measured - predicted| exceeds this (spurious echo / wrong wall). m.
+    wall_snap_max_corr_cells: 0.5    # clamp each correction to ±this×oneblock.
+    wall_snap_front: false           # also correct the ALONG-track axis from the front wall (opt-in); side sensors (cross-track) always used when enabled.
+    wall_snap_side_mount_m: 0.0      # side ultrasonic mount offset (~0 for centre-mounted).
+
+    # ── Synthetic drift injection (SIM-ONLY wall-snap test harness) ─────────────
+    # Corrupts the believed continuous pose so wall-snap has drift to remove (sim /odom is exact). 0 = off.
+    drift_inject_m_per_m: 0.00        # metres of synthetic BODY-FIXED lateral bias per metre driven (e.g. 0.05 = 5 cm/m). Ported to the body-frame model (see dir below).
+    drift_inject_dir_rad: 0.0      # bias direction RELATIVE TO HEADING (body frame): +pi/2 = body-left, -pi/2 = body-right. Body-fixed = the physical chassis model (alternates world-direction per row; no along-track over-travel). NOT a fixed odom axis.
+    drift_inject_sigma_per_m: 0.0     # std-dev of a RANDOM-WALK lateral kick per metre on the same axis (irreducible part the slip FF can't cancel). 0 = pure systematic. Try ~0.01-0.02 to test honestly.
+
+    # ── Systematic-slip feed-forward (open-space drift, ported from nav) ─────────
+    # Where no CONFIRMED wall is in snap range, replay the learned per-metre body-left slip (estimated from the cross-track wall-snaps) as a pose_start_ nudge, so dead-reckoning can't run free between walls. Estimate learned only from confirmed-wall snaps; stays off until slip_min_samples gathered.
+    slip_ff_enable: false            # master switch. Turn on (with wall_snap_enable + drift_inject) to validate open-space compensation.
+    slip_ff_k: 1.0                   # gain on the replayed correction.
+    slip_ewma_alpha: 0.3             # low-pass on the estimate (higher = adapts faster/noisier).
+    slip_min_samples: 4              # confirmed-wall snap samples before FF activates.
+    slip_max_per_m: 0.10             # sanity clamp (m/m): reject per-block rates beyond this (turn-skid / glitch).
+    slip_skip_after_turn: 1          # exclude this many commits right after a turn from slip ESTIMATION (turn-skid transient is not slip).
+
+    # ── Monitored lock_perp_axis (replaces the blind lock; docs/12) ─────────────
+    # The mapper has NO cross-track re-aim, so lock_perp_axis is its only cross-track handling. Instead of unconditionally forcing the perpendicular cell to its prior value (the "delusion" that hides real drift), LOCK only while a confirmed side wall agrees with the locked row within budget; otherwise commit the snap-corrected pose cell so REAL drift enters the map. No wall in range -> fall back to locking, tagged [LOCKMON] unmonitored. Requires lock_perp_axis: true (the monitor wraps it).
+    lock_perp_monitor_enable: true   # false = old blind lock behaviour (when lock_perp_axis is true).
+    lock_perp_budget_m: 0.15         # |believed-vs-confirmed-wall perp error| above which the drift is treated as REAL (unlock to pose cell) rather than jitter (lock). ~half a cell.
+
+    # ── Block / grid geometry ──────────────────────────────────────────────────
+    oneblock_dist_m: 0.30            # meters per grid block (encoder distance per block)
+    move_down_skip_ahead_block: 0.50 # MOVE_DOWN adaptive-target skip-ahead guard (blocks). If the gap to the next row boundary is below this, the short step is deemed unreliable and the robot skips to the row AFTER. PURE SAFETY GUARD: the startup wall-vs-spawn registration offset that used to trip it (corner-align anchors the lattice to the WALLS, so the robot's first sweep row sits ~0.5 block off-lattice → first move-down saw p≈0.52 → a whole row SKIPPED) is now removed up-front by LATTICE_ALIGN (deducts the constant startup step-axis offset on the first move-down; see getAdaptiveMoveDownTarget). So this guard now only catches genuinely tiny gaps (e.g. a real h_shape multi-cell step landing just past a boundary). Unrelated to turn_skid_comp (sim turn skid ~0.01 m, negligible; turn_skid_comp is a real-HW concern).
+    iterable_dist: 0.40              # side-sensor gap needed to continue next row (m)
+    iterable_dist_find_space: 0.60   # side-sensor gap needed during FIND_SPACE (m)
+    reentry_hysteresis: 0.1          # extra guard above iterable_dist to confirm row re-entry (m)
+    overshoot_tolerance: 0.15       # rounds up if enc_dist >= (1-tol)*oneblock_dist_m at wall hit (0.15 = commit if >=85% done)
+    overshoot_ignore_ratio: 0.05    # if carry/overshoot < this fraction of oneblock_dist_m, discard it (reduces oscillation from noise)
+    reverse_brake_margin_m: 0.010    # pre-stop margin (m): absorbs reverse coast. MEASURED reverse coast_err ~0.007m avg (0.003-0.014); 0.025 over-braked → reverse undershot target ~0.015m. (2026-06-04)
+    forward_brake_margin_m: 0.015    # pre-stop margin (m): absorbs the small IN-BLOCK overshoot (~0.01-0.03m). NOTE: does NOT fix the large turn-coast (~0.12-0.16m) — that is handled by the inter-block coast carry, not this margin.
+    realign_yaw_threshold_deg: 4.0   # sweep re-aligns heading between blocks ONLY if drift exceeds this. The old per-block re-align crept ~0.10m BEFORE the encoder reset → physical pitch ~0.40m/block (not 0.30) → pose-grid cells jumped 1-2 (BUG-2, docs/06). Higher = straighter/longer continuous drive but more heading drift; lower = more frequent re-aligns (back toward the old 0.40m behaviour). 0 disables the gate (always re-align).
+    pose_anchored_blocks: true       # commit a grid cell when ABSOLUTE pose advances one oneblock along the heading since the last commit (not the per-block encoder). Absorbs the ~0.21m/step skid-steer turn drift INTO the step instead of adding it on top → fixes u_shape vertical over-count (~0.51m/step physically, mapped as ~1.7 cells → stretched/"too many rows"). false = old encoder gate. (docs/07 §6, docs/08 §4)
+    lock_perp_axis: true             # on each grid commit, hold the axis the current sweep state does NOT drive (MOVE_FORWARD owns the sweep axis, MOVE_DOWN owns the step axis). Kills lateral shear AND the RE_ENTRY_RECOVERY "two long rows" jump (turn-around drift was moving the perpendicular axis across a cell). Step-over width is built by MOVE_DOWN's primary axis, so it's preserved. false = old both-axes-from-pose behaviour.
+    wheel_radius_enc: 0.05           # wheel radius in metres (must match URDF)
+
+    # ── Heading control ─────────────────────────────────────────────────────────
+    yaw_tolerance: 0.003              # radians — heading dead-band for IMU turn exit (0.17 degrees)
+    heading_correction_kp: 1.2       # proportional gain for inline heading correction (rad/s per rad)
+    heading_max_correction: 0.08     # max angular velocity clamp for inline correction (rad/s)
+
+    # ── IMU proportional turn ──────────────────────────────────────────────────
+    use_proportional_turn: true
+    turn_kp: 1.2                     # angular gain during spot turns (rad/s per rad error)
+    turn_max_vel: 1.0                # max angular velocity during turns (rad/s)
+    turn_creep_zone: 0.15            # |error| threshold to switch from fast to creep speed (rad, ~8.5°)
+    turn_creep_vel: 0.035            # angular velocity in the creep zone (rad/s) — no min-vel floor = no overshoot
+    turn_stable_ticks: 5             # consecutive ticks within yaw_tolerance before a turn is declared done (was code-default-only; now tunable)
+
+    # ── State-machine timing / mapping ──────────────────────────────────────────
+    initial_mapsize: 10              # initial grid side length (cells)
+    smart_map_expand: False           # true: grow map by map_grow_factor; false: original 2x scheme
+    map_grow_factor: 1.25            # +25% size per expansion (min 1.05) if smart_map_expand=true
+    wait_scan_ticks: 7               # ticks to wait after 180° IMU turn for sensor data
+    side_confirm_ticks: 3            # consecutive clear side readings to confirm open gap
+    obstacle_confirm_ticks: 3        # consecutive blocked readings to confirm obstacle
+
+    # ── Wall-marking thresholds ─────────────────────────────────────────────────
+    parallel_extra_margin: 0.2      # added to iterable_dist for parallel-wall marking (m)
+    wall_near_dist: 0.35             # distance considered "very close" to front wall (m)
+    turn_front_margin: 0.15          # extra safety clearance before allowing turns (m)
+    free_max_side_dist: 0.60         # max side-dist to write FREE in markParallelWalls (FS-1, 2×oneblock)
+
+    # ── Post-sweep exploration ───────────────────────────────────────────────────
+    explore_unknown_enabled: true    # true=physically visit reachable UNKNOWN areas; false=skip and stop immediately

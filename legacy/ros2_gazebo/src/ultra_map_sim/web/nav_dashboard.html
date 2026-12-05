@@ -1,0 +1,1525 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ultra Nav — Dashboard</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-primary: #0f1117;
+      --bg-secondary: #1a1d2e;
+      --bg-card: rgba(30, 34, 54, 0.85);
+      --border: rgba(255, 255, 255, 0.08);
+      --text-primary: #e8eaed;
+      --text-secondary: #9aa0b0;
+      --accent: #4f8cff;
+      --accent-glow: rgba(79, 140, 255, 0.3);
+      --wall: #e74c3c;
+      --free: #2d3250;
+      --free-hover: #3d4568;
+      --unknown: #1a1d2e;
+      --car: #4f8cff;
+      --car-glow: rgba(79, 140, 255, 0.6);
+      --target: #a855f7;
+      --target-glow: rgba(168, 85, 247, 0.4);
+      --path: #22c55e;
+      --path-visited: rgba(34, 197, 94, 0.25);
+      --arrived: #fbbf24;
+      --danger: #ef4444;
+      --success: #22c55e;
+      --set-pos: #f97316;
+      --set-pos-glow: rgba(249, 115, 22, 0.4);
+      --mapper-accent: #06b6d4;
+      --mapper-glow: rgba(6, 182, 212, 0.3);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 24px;
+    }
+
+    /* ---- Header ---- */
+    .header {
+      text-align: center;
+      margin-bottom: 20px;
+      width: 100%;
+      max-width: 1320px;
+    }
+
+    .header h1 {
+      font-size: 26px;
+      font-weight: 700;
+      background: linear-gradient(135deg, var(--accent), var(--target));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 4px;
+    }
+
+    .header .subtitle {
+      color: var(--text-secondary);
+      font-size: 13px;
+    }
+
+    /* ---- Mode Tabs ---- */
+    .mode-tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 20px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 6px;
+      width: fit-content;
+    }
+
+    .mode-tab {
+      padding: 8px 24px;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      background: transparent;
+      transition: all 0.2s ease;
+      letter-spacing: 0.3px;
+    }
+
+    .mode-tab.active {
+      background: linear-gradient(135deg, var(--accent), #6366f1);
+      color: white;
+      box-shadow: 0 4px 12px var(--accent-glow);
+    }
+
+    .mode-tab#tabMapping.active {
+      background: linear-gradient(135deg, var(--mapper-accent), #0284c7);
+      box-shadow: 0 4px 12px var(--mapper-glow);
+    }
+
+    .mode-tab:hover:not(.active) {
+      color: var(--text-primary);
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    /* ---- Layout ---- */
+    .dashboard {
+      display: flex;
+      gap: 20px;
+      max-width: 1320px;
+      width: 100%;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .tab-panel {
+      display: none;
+      width: 100%;
+    }
+
+    .tab-panel.active {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    /* ---- Card ---- */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 4px 24px rgba(0, 0, 0, 0.3);
+    }
+
+    .card h2 {
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--text-secondary);
+      margin-bottom: 14px;
+    }
+
+    /* ---- Grid ---- */
+    .grid-container {
+      flex: 1;
+      min-width: 360px;
+    }
+
+    #grid,
+    #mapperGrid {
+      display: grid;
+      gap: 2px;
+      user-select: none;
+    }
+
+    .cell {
+      aspect-ratio: 1;
+      min-width: 14px;
+      min-height: 14px;
+      border-radius: 3px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.1s ease, background-color 0.2s ease;
+      position: relative;
+    }
+
+    .cell:hover {
+      transform: scale(1.15);
+      z-index: 10;
+    }
+
+    .cell-wall {
+      background: var(--wall);
+      cursor: not-allowed;
+      opacity: 0.85;
+    }
+
+    .cell-free {
+      background: var(--free);
+    }
+
+    .cell-free:hover {
+      background: var(--free-hover);
+    }
+
+    .cell-unknown {
+      background: var(--unknown);
+      border: 1px solid rgba(255, 255, 255, 0.03);
+      cursor: default;
+    }
+
+    .cell-car {
+      background: var(--car) !important;
+      box-shadow: 0 0 12px var(--car-glow);
+      z-index: 5;
+      animation: pulse-car 2s infinite;
+      font-size: 11px;
+    }
+
+    .cell-target {
+      background: var(--target) !important;
+      box-shadow: 0 0 10px var(--target-glow);
+    }
+
+    .cell-path {
+      background: var(--path) !important;
+      opacity: 0.6;
+    }
+
+    .cell-path-visited {
+      background: var(--path-visited) !important;
+    }
+
+    /* Mapper-specific cell */
+    .cell-mapper-car {
+      background: var(--mapper-accent) !important;
+      box-shadow: 0 0 12px var(--mapper-glow);
+      z-index: 5;
+      animation: pulse-mapper 2s infinite;
+      font-size: 11px;
+      cursor: default;
+    }
+
+    .cell-mapper-free {
+      background: rgba(6, 182, 212, 0.15) !important;
+    }
+
+    @keyframes pulse-car {
+
+      0%,
+      100% {
+        box-shadow: 0 0 12px var(--car-glow);
+      }
+
+      50% {
+        box-shadow: 0 0 22px var(--car-glow), 0 0 32px var(--car-glow);
+      }
+    }
+
+    @keyframes pulse-mapper {
+
+      0%,
+      100% {
+        box-shadow: 0 0 8px var(--mapper-glow);
+      }
+
+      50% {
+        box-shadow: 0 0 18px var(--mapper-glow), 0 0 28px var(--mapper-glow);
+      }
+    }
+
+    /* ---- Sensor Bars ---- */
+    .sensor-bars {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    .sensor-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+    }
+
+    .sensor-label {
+      width: 52px;
+      color: var(--text-secondary);
+      flex-shrink: 0;
+    }
+
+    .sensor-bar-track {
+      flex: 1;
+      height: 6px;
+      background: rgba(255, 255, 255, 0.06);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+
+    .sensor-bar-fill {
+      height: 100%;
+      border-radius: 3px;
+      transition: width 0.3s ease, background 0.3s ease;
+    }
+
+    .sensor-value {
+      width: 44px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      font-size: 12px;
+    }
+
+    /* ---- Progress Bar ---- */
+    .progress-track {
+      height: 8px;
+      background: rgba(255, 255, 255, 0.06);
+      border-radius: 4px;
+      overflow: hidden;
+      margin-top: 6px;
+    }
+
+    .progress-fill {
+      height: 100%;
+      border-radius: 4px;
+      background: linear-gradient(90deg, var(--mapper-accent), #0ea5e9);
+      transition: width 0.5s ease;
+    }
+
+    /* ---- Control Panel ---- */
+    .control-panel {
+      width: 260px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Status */
+    .status-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 7px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+
+    .status-item:last-child {
+      border-bottom: none;
+    }
+
+    .status-label {
+      color: var(--text-secondary);
+    }
+
+    .status-value {
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .status-value.state-navigating {
+      color: var(--path);
+    }
+
+    .status-value.state-idle {
+      color: var(--text-secondary);
+    }
+
+    .status-value.state-arrived {
+      color: var(--arrived);
+    }
+
+    .status-value.state-obstacle {
+      color: var(--danger);
+    }
+
+    .status-value.state-planning {
+      color: var(--accent);
+    }
+
+    .status-value.state-mapping {
+      color: var(--mapper-accent);
+    }
+
+    .status-value.state-awaiting {
+      color: var(--set-pos);
+    }
+
+    /* Indicator dot */
+    .indicator {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 6px;
+    }
+
+    .indicator-active {
+      background: var(--success);
+      box-shadow: 0 0 6px var(--success);
+    }
+
+    .indicator-idle {
+      background: var(--text-secondary);
+    }
+
+    .indicator-error {
+      background: var(--danger);
+      box-shadow: 0 0 6px var(--danger);
+      animation: blink-error 1s infinite;
+    }
+
+    .indicator-warn {
+      background: var(--arrived);
+      box-shadow: 0 0 6px var(--arrived);
+    }
+
+    @keyframes blink-error {
+
+      0%,
+      100% {
+        opacity: 1;
+      }
+
+      50% {
+        opacity: 0.3;
+      }
+    }
+
+    /* Buttons */
+    .btn {
+      padding: 10px 14px;
+      border: none;
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), #6366f1);
+      color: white;
+      box-shadow: 0 4px 12px rgba(79, 140, 255, 0.3);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      box-shadow: 0 6px 18px rgba(79, 140, 255, 0.4);
+    }
+
+    .btn-danger {
+      background: linear-gradient(135deg, var(--danger), #dc2626);
+      color: white;
+      box-shadow: 0 4px 12px rgba(239, 68, 68, 0.3);
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      box-shadow: 0 6px 18px rgba(239, 68, 68, 0.4);
+    }
+
+    .btn-success {
+      background: linear-gradient(135deg, var(--success), #16a34a);
+      color: white;
+      box-shadow: 0 4px 12px rgba(34, 197, 94, 0.3);
+    }
+
+    .btn-success:hover:not(:disabled) {
+      box-shadow: 0 6px 18px rgba(34, 197, 94, 0.4);
+    }
+
+    .btn-mapper {
+      background: linear-gradient(135deg, var(--mapper-accent), #0284c7);
+      color: white;
+      box-shadow: 0 4px 12px var(--mapper-glow);
+    }
+
+    .btn-mapper:hover:not(:disabled) {
+      box-shadow: 0 6px 18px var(--mapper-glow);
+    }
+
+    .btn-outline {
+      background: transparent;
+      color: var(--text-primary);
+      border: 1px solid var(--border);
+    }
+
+    .btn-outline:hover:not(:disabled) {
+      border-color: var(--accent);
+    }
+
+    .btn-setpos {
+      background: linear-gradient(135deg, var(--set-pos), #ea580c);
+      color: white;
+      box-shadow: 0 4px 12px var(--set-pos-glow);
+    }
+
+    .btn-setpos:hover:not(:disabled) {
+      box-shadow: 0 6px 18px var(--set-pos-glow);
+    }
+
+    .btn-setpos.active {
+      box-shadow: 0 0 20px var(--set-pos-glow);
+      outline: 2px solid var(--set-pos);
+      outline-offset: 2px;
+    }
+
+    .btn-group {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn-group .btn {
+      flex: 1;
+      min-width: 90px;
+    }
+
+    /* Legend */
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .legend-swatch {
+      width: 14px;
+      height: 14px;
+      border-radius: 3px;
+    }
+
+    /* Connection bar */
+    .connection-bar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: var(--accent);
+      transition: background 0.3s;
+      z-index: 100;
+    }
+
+    .connection-bar.disconnected {
+      background: var(--danger);
+    }
+
+    .connection-bar.ros-dead {
+      background: var(--arrived);
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      padding: 12px 20px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 500;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+      transform: translateY(100px);
+      opacity: 0;
+      transition: all 0.3s ease;
+      z-index: 200;
+    }
+
+    .toast.show {
+      transform: translateY(0);
+      opacity: 1;
+    }
+
+    /* Target & Position */
+    .target-display {
+      padding: 10px;
+      background: rgba(168, 85, 247, 0.1);
+      border: 1px solid rgba(168, 85, 247, 0.3);
+      border-radius: 8px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--target);
+      min-height: 38px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .position-banner {
+      padding: 12px 16px;
+      background: rgba(249, 115, 22, 0.1);
+      border: 1px solid rgba(249, 115, 22, 0.3);
+      border-radius: 10px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--set-pos);
+      animation: pulse-banner 2s infinite;
+      display: none;
+    }
+
+    .position-banner.show {
+      display: block;
+    }
+
+    @keyframes pulse-banner {
+
+      0%,
+      100% {
+        border-color: rgba(249, 115, 22, 0.3);
+      }
+
+      50% {
+        border-color: rgba(249, 115, 22, 0.7);
+      }
+    }
+
+    /* Stat grid (for mapper) */
+    .stat-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    .stat-box {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      text-align: center;
+    }
+
+    .stat-box .sval {
+      font-size: 20px;
+      font-weight: 700;
+      line-height: 1.1;
+      margin-bottom: 2px;
+    }
+
+    .stat-box .slbl {
+      font-size: 10px;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="connection-bar" id="connectionBar"></div>
+
+  <div class="header">
+    <h1>Ultra Nav Dashboard</h1>
+    <p class="subtitle">Ultrasonic SLAM — Navigation &amp; Mapping Control</p>
+  </div>
+
+  <!-- Mode Tabs -->
+  <div class="mode-tabs">
+    <button class="mode-tab active" id="tabNavigation" onclick="switchTab('navigation')">Navigation</button>
+    <button class="mode-tab" id="tabMapping" onclick="switchTab('mapping')">Mapping</button>
+  </div>
+
+  <div class="dashboard">
+    <!-- =============================== NAVIGATION TAB =============================== -->
+    <div class="tab-panel active" id="panelNavigation">
+      <!-- Grid Card -->
+      <div class="card grid-container">
+        <h2>Navigation Map</h2>
+        <div class="position-banner" id="positionBanner">
+          ⚠️ Click a free cell to set the car's starting position
+        </div>
+        <div id="grid" aria-label="Navigation grid map"></div>
+        <div class="legend">
+          <div class="legend-item">
+            <div class="legend-swatch" style="background:var(--wall)"></div>Wall
+          </div>
+          <div class="legend-item">
+            <div class="legend-swatch" style="background:var(--free)"></div>Free
+          </div>
+          <div class="legend-item">
+            <div class="legend-swatch" style="background:var(--unknown);border:1px solid rgba(255,255,255,0.1)"></div>
+            Unknown
+          </div>
+          <div class="legend-item">
+            <div class="legend-swatch" style="background:var(--car)"></div>Car
+          </div>
+          <div class="legend-item">
+            <div class="legend-swatch" style="background:var(--target)"></div>Target
+          </div>
+          <div class="legend-item">
+            <div class="legend-swatch" style="background:var(--path)"></div>Path
+          </div>
+        </div>
+      </div>
+
+      <!-- Nav Control Panel -->
+      <div class="control-panel">
+        <!-- Status Card -->
+        <div class="card">
+          <h2>Status</h2>
+          <div class="status-item">
+            <span class="status-label">Connection</span>
+            <span class="status-value" id="connStatus"><span class="indicator indicator-idle"></span>Waiting</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">ROS</span>
+            <span class="status-value" id="rosStatus"><span class="indicator indicator-idle"></span>—</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">State</span>
+            <span class="status-value state-idle" id="navState">IDLE</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">Mode</span>
+            <span class="status-value" id="navMode">—</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">Car Position</span>
+            <span class="status-value" id="carPos">—</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">Heading</span>
+            <span class="status-value" id="carHeading">—</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">Front Dist</span>
+            <span class="status-value" id="frontDist">—</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">Map Size</span>
+            <span class="status-value" id="mapSize">—</span>
+          </div>
+        </div>
+
+        <!-- Target Card -->
+        <div class="card">
+          <h2>Target</h2>
+          <div class="target-display" id="targetDisplay">Click a free cell to set target</div>
+        </div>
+
+        <!-- Controls Card -->
+        <div class="card">
+          <h2>Controls</h2>
+          <div class="btn-group" style="margin-bottom:8px; align-items: center; gap: 8px;">
+            <select id="selMapYaw" style="padding:8px; border-radius:4px; background:var(--bg-card); color:var(--text-primary); border:1px solid var(--border); flex:1;">
+              <option value="0.0">Facing Right ▶</option>
+              <option value="-1.5707963268">Facing Down ▼</option>
+              <option value="3.1415926535">Facing Left ◀</option>
+              <option value="1.5707963268">Facing Up ▲</option>
+            </select>
+            <button class="btn btn-setpos" id="btnSetPos" onclick="toggleSetPosMode()" style="flex:1;">Set Position</button>
+          </div>
+          <div class="btn-group" style="margin-bottom:8px;">
+            <button class="btn btn-primary" id="btnNavigate" onclick="sendNavigate()" disabled>Navigate</button>
+            <button class="btn btn-danger" id="btnStop" onclick="sendStop()">Stop</button>
+          </div>
+          <div class="btn-group">
+            <button class="btn btn-success" id="btnFullScan" onclick="sendFullScan()" disabled>Full Scan</button>
+            <button class="btn btn-outline" onclick="clearTarget()">Clear Target</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- =============================== MAPPING TAB =============================== -->
+    <div class="tab-panel" id="panelMapping">
+      <!-- Mapper Grid Card -->
+      <div class="card grid-container">
+        <h2>Live Mapper View</h2>
+        <div id="mapperGrid" aria-label="Mapper grid"></div>
+        <div class="legend">
+          <div class="legend-item">
+            <div class="legend-swatch" style="background:var(--wall)"></div>Wall
+          </div>
+          <div class="legend-item">
+            <div class="legend-swatch" style="background:rgba(6,182,212,0.15);border:1px solid var(--mapper-accent)">
+            </div>Free
+          </div>
+          <div class="legend-item">
+            <div class="legend-swatch" style="background:var(--unknown);border:1px solid rgba(255,255,255,0.1)"></div>
+            Unknown
+          </div>
+          <div class="legend-item">
+            <div class="legend-swatch" style="background:var(--mapper-accent)"></div>Robot
+          </div>
+        </div>
+      </div>
+
+      <!-- Mapper Control Panel -->
+      <div class="control-panel">
+        <!-- Mapper Status Card -->
+        <div class="card">
+          <h2>Mapper Status</h2>
+          <div class="status-item">
+            <span class="status-label">Connection</span>
+            <span class="status-value" id="mapperConnStatus"><span
+                class="indicator indicator-idle"></span>Waiting</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">ROS</span>
+            <span class="status-value" id="mapperRosStatus"><span class="indicator indicator-idle"></span>—</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">State</span>
+            <span class="status-value state-idle" id="mapperState">IDLE</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">Direction</span>
+            <span class="status-value" id="mapperDirection">—</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">Position</span>
+            <span class="status-value" id="mapperPos">—</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">Blocks Moved</span>
+            <span class="status-value" id="mapperBlocks">—</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">Heading</span>
+            <span class="status-value" id="mapperHeading">—</span>
+          </div>
+        </div>
+
+        <!-- Sensors Card -->
+        <div class="card">
+          <h2>Sensors</h2>
+          <div class="sensor-bars">
+            <div class="sensor-row">
+              <span class="sensor-label">Front</span>
+              <div class="sensor-bar-track">
+                <div class="sensor-bar-fill" id="sensorFrontBar" style="width:0%;background:var(--success)"></div>
+              </div>
+              <span class="sensor-value" id="sensorFront">—</span>
+            </div>
+            <div class="sensor-row">
+              <span class="sensor-label">Left</span>
+              <div class="sensor-bar-track">
+                <div class="sensor-bar-fill" id="sensorLeftBar" style="width:0%;background:var(--success)"></div>
+              </div>
+              <span class="sensor-value" id="sensorLeft">—</span>
+            </div>
+            <div class="sensor-row">
+              <span class="sensor-label">Right</span>
+              <div class="sensor-bar-track">
+                <div class="sensor-bar-fill" id="sensorRightBar" style="width:0%;background:var(--success)"></div>
+              </div>
+              <span class="sensor-value" id="sensorRight">—</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Map Stats Card -->
+        <div class="card">
+          <h2>Map Coverage</h2>
+          <div class="stat-grid">
+            <div class="stat-box">
+              <div class="sval" id="statFree" style="color:var(--mapper-accent)">—</div>
+              <div class="slbl">Free Cells</div>
+            </div>
+            <div class="stat-box">
+              <div class="sval" id="statWall" style="color:var(--wall)">—</div>
+              <div class="slbl">Wall Cells</div>
+            </div>
+            <div class="stat-box">
+              <div class="sval" id="statUnknown" style="color:var(--text-secondary)">—</div>
+              <div class="slbl">Unknown</div>
+            </div>
+            <div class="stat-box">
+              <div class="sval" id="statExplored" style="color:var(--success)">—</div>
+              <div class="slbl">Explored %</div>
+            </div>
+          </div>
+          <div style="margin-top:12px;">
+            <div
+              style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-secondary);margin-bottom:4px;">
+              <span>Coverage</span>
+              <span id="coveragePct">0%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="progressFill" style="width:0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mapper Controls Card -->
+        <div class="card">
+          <h2>Mapper Controls</h2>
+          <div class="btn-group" style="margin-bottom:8px;">
+            <button class="btn btn-mapper" id="btnStartMap" onclick="sendMapperCommand('start')">Start Mapping</button>
+          </div>
+          <div class="btn-group">
+            <button class="btn btn-danger" id="btnStopMap" onclick="sendMapperCommand('stop')">Stop</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // ============================================================
+    // STATE
+    // ============================================================
+    let currentTab = 'navigation';
+
+    // Nav
+    let mapData = [];
+    let carPos = { x: -1, y: -1 };
+    let targetPos = null;
+    let pathCells = [];
+    let pathIndex = 0;
+    let navState = "IDLE";
+    let heading = 0;
+    let positionSet = false;
+    let setPosMode = false;
+    let navConnected = false;
+    let navRosAlive = false;
+    let mapRows = 0, mapCols = 0;
+
+    // Mapper
+    let mapperData = [];
+    let mapperCarX = 0, mapperCarY = 0;
+    let mapperMapSize = 0;
+    let mapperConnected = false;
+    let mapperRosAlive = false;
+    let mapperDirStr = 'RIGHT'; // TOP/RIGHT/DOWN/LEFT
+    let mapperYaw = 0;
+
+    const POLL_INTERVAL = 250; // ms
+    const SENSOR_MAX = 2.0;    // meters — full-scale for sensor bars
+
+    // Direction arrows for ROS yaw (CCW positive, 0 = East = Right on screen).
+    // Octant order (CCW from East): E=▶ NE=◥ N=▲ NW=◤ W=◀ SW=◣ S=▼ SE=◢
+    // yaw=0→▶  yaw=+π/2→▲  yaw=π→◀  yaw=-π/2→▼
+    const DIR_ARROWS = ['▶', '◥', '▲', '◤', '◀', '◣', '▼', '◢'];
+
+    function headingToArrow(yaw, zero_yaw) {
+      let a = yaw - zero_yaw;
+      if (a < 0) a += 2 * Math.PI;
+      const idx = Math.round(a / (Math.PI / 4)) % 8;
+      return DIR_ARROWS[idx];
+    }
+
+    function yawDeg(yaw) {
+      return (yaw * 180 / Math.PI).toFixed(1) + '°';
+    }
+
+    // ============================================================
+    // TAB SWITCHING
+    // ============================================================
+    function switchTab(tab) {
+      currentTab = tab;
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.mode-tab').forEach(t => t.classList.remove('active'));
+      document.getElementById('panel' + tab.charAt(0).toUpperCase() + tab.slice(1)).classList.add('active');
+      document.getElementById('tab' + tab.charAt(0).toUpperCase() + tab.slice(1)).classList.add('active');
+    }
+
+    // ============================================================
+    // POLLING
+    // ============================================================
+    async function pollNav() {
+      try {
+        const res = await fetch('/status');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+
+        navConnected = true;
+        navRosAlive = data.ros_alive === true;
+
+        if (data.map && data.map.length > 0) {
+          mapData = data.map;
+          mapRows = data.map_rows || data.map.length;
+          mapCols = data.map_cols || (data.map[0] ? data.map[0].length : 0);
+        }
+        if (data.car_x !== undefined) carPos = { x: data.car_x, y: data.car_y };
+        if (data.path) pathCells = data.path;
+        if (data.path_index !== undefined) pathIndex = data.path_index;
+        if (data.state) navState = data.state;
+        if (data.heading !== undefined) heading = data.heading;
+        if (data.position_set !== undefined) positionSet = data.position_set;
+
+        updateNavStatusPanel(data);
+        updateNavConnectionUI();
+        updateNavButtonStates();
+        renderNavGrid(data);
+      } catch (e) {
+        navConnected = false;
+        navRosAlive = false;
+        updateNavConnectionUI();
+      }
+    }
+
+    async function pollMapper() {
+      try {
+        const res = await fetch('/mapper-status');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+
+        mapperConnected = true;
+        mapperRosAlive = data.ros_alive === true;
+
+        if (data.map && data.map.length > 0) {
+          mapperData = data.map;
+          mapperMapSize = data.map_size || data.map.length;
+        }
+        if (data.curr_x !== undefined) mapperCarX = data.curr_x;
+        if (data.curr_y !== undefined) {
+          const sweepDir = data.sweep_vertical_dir !== undefined ? data.sweep_vertical_dir : 1;
+          const yStart = (sweepDir >= 0) ? 0 : (data.map_size || data.map.length) - 1;
+          mapperCarY = (data.curr_y - yStart) * sweepDir;
+        }
+        if (data.direction) mapperDirStr = data.direction;
+        if (data.yaw !== undefined) mapperYaw = data.yaw;
+
+        updateMapperStatusPanel(data);
+        updateMapperConnectionUI();
+        renderMapperGrid(data);
+      } catch (e) {
+        mapperConnected = false;
+        mapperRosAlive = false;
+        updateMapperConnectionUI();
+      }
+    }
+
+    async function pollAll() {
+      await Promise.all([pollNav(), pollMapper()]);
+    }
+
+    // ============================================================
+    // CONNECTION UI
+    // ============================================================
+    function updateNavConnectionUI() {
+      const bar = document.getElementById('connectionBar');
+      const conn = document.getElementById('connStatus');
+      const ros = document.getElementById('rosStatus');
+
+      if (!navConnected) {
+        bar.className = 'connection-bar disconnected';
+        conn.innerHTML = '<span class="indicator indicator-error"></span>Disconnected';
+        ros.innerHTML = '<span class="indicator indicator-idle"></span>—';
+      } else if (!navRosAlive) {
+        bar.className = 'connection-bar ros-dead';
+        conn.innerHTML = '<span class="indicator indicator-active"></span>Connected';
+        ros.innerHTML = '<span class="indicator indicator-warn"></span>ROS Offline';
+      } else {
+        bar.className = 'connection-bar';
+        conn.innerHTML = '<span class="indicator indicator-active"></span>Connected';
+        ros.innerHTML = '<span class="indicator indicator-active"></span>Running';
+      }
+    }
+
+    function updateMapperConnectionUI() {
+      const conn = document.getElementById('mapperConnStatus');
+      const ros = document.getElementById('mapperRosStatus');
+
+      if (!mapperConnected) {
+        conn.innerHTML = '<span class="indicator indicator-error"></span>Disconnected';
+        ros.innerHTML = '<span class="indicator indicator-idle"></span>—';
+      } else if (!mapperRosAlive) {
+        conn.innerHTML = '<span class="indicator indicator-active"></span>Connected';
+        ros.innerHTML = '<span class="indicator indicator-warn"></span>ROS Offline';
+      } else {
+        conn.innerHTML = '<span class="indicator indicator-active"></span>Connected';
+        ros.innerHTML = '<span class="indicator indicator-active"></span>Running';
+      }
+    }
+
+    // ============================================================
+    // NAV STATUS PANEL
+    // ============================================================
+    function updateNavStatusPanel(data) {
+      const stateEl = document.getElementById('navState');
+      stateEl.textContent = data.state || 'IDLE';
+
+      const state = (data.state || '').toUpperCase();
+      if (state.includes('MOVING') || state.includes('TURNING')) {
+        stateEl.className = 'status-value state-navigating';
+      } else if (state === 'ARRIVED') {
+        stateEl.className = 'status-value state-arrived';
+      } else if (state.includes('OBSTACLE') || state.includes('REPLANNING')) {
+        stateEl.className = 'status-value state-obstacle';
+      } else if (state.includes('PLANNING') || state.includes('FULL_SCAN')) {
+        stateEl.className = 'status-value state-planning';
+      } else if (state.includes('AWAITING')) {
+        stateEl.className = 'status-value state-awaiting';
+      } else {
+        stateEl.className = 'status-value state-idle';
+      }
+
+      document.getElementById('navMode').textContent = data.mode || '—';
+      document.getElementById('carPos').textContent =
+        (data.car_x >= 0 && positionSet) ? `(${data.car_x}, ${data.car_y})` : '— not set —';
+
+      if (data.heading !== undefined) {
+        const arrow = headingToArrow(data.heading, data.map_zero_yaw || 0.0);
+        document.getElementById('carHeading').textContent = `${arrow} ${yawDeg(data.heading)}`;
+      }
+
+      if (data.front_dist !== undefined) {
+        document.getElementById('frontDist').textContent = `${data.front_dist.toFixed(3)} m`;
+      }
+
+      document.getElementById('mapSize').textContent =
+        (mapRows > 0) ? `${mapRows}×${mapCols}` : '—';
+    }
+
+    // ============================================================
+    // NAV BUTTON STATE MANAGEMENT
+    // ============================================================
+    function updateNavButtonStates() {
+      const banner = document.getElementById('positionBanner');
+      const btnNav = document.getElementById('btnNavigate');
+      const btnScan = document.getElementById('btnFullScan');
+      const btnSetPos = document.getElementById('btnSetPos');
+
+      if (!positionSet || navState === 'AWAITING_POSITION') {
+        banner.classList.add('show');
+        btnNav.disabled = true;
+        btnScan.disabled = true;
+        if (!setPosMode) {
+          setPosMode = true;
+          btnSetPos.classList.add('active');
+        }
+      } else {
+        banner.classList.remove('show');
+        btnNav.disabled = !targetPos;
+        btnScan.disabled = false;
+      }
+    }
+
+    // ============================================================
+    // MAPPER STATUS PANEL
+    // ============================================================
+    function updateMapperStatusPanel(data) {
+      const stateEl = document.getElementById('mapperState');
+      const state = (data.state || 'IDLE').toUpperCase();
+      stateEl.textContent = state;
+
+      if (state === 'IDLE' || state === 'STOPPED') {
+        stateEl.className = 'status-value state-idle';
+      } else if (state === 'MOVE_FORWARD' || state === 'MOVE_DOWN') {
+        stateEl.className = 'status-value state-mapping';
+      } else if (state === 'CHECK_CORNER' || state === 'FIND_SPACE' || state === 'NEXT_ROW' || state === 'EXPLORE_UNKNOWN') {
+        stateEl.className = 'status-value state-planning';
+      } else if (state === 'RE_ENTRY_RECOVERY') {
+        stateEl.className = 'status-value state-obstacle';
+      } else {
+        stateEl.className = 'status-value state-idle';
+      }
+
+      // Direction with arrow
+      const dirArrows = { 'TOP': '▲', 'RIGHT': '▶', 'DOWN': '▼', 'LEFT': '◀' };
+      const dir = data.direction || '—';
+      document.getElementById('mapperDirection').textContent =
+        dirArrows[dir] ? `${dirArrows[dir]} ${dir}` : dir;
+
+      document.getElementById('mapperPos').textContent =
+        (data.curr_x !== undefined) ? `(${data.curr_x}, ${data.curr_y})` : '—';
+
+      document.getElementById('mapperBlocks').textContent =
+        (data.blocks_moved !== undefined) ? `${data.blocks_moved}` : '—';
+
+      if (data.yaw !== undefined) {
+        document.getElementById('mapperHeading').textContent =
+          `${headingToArrow(data.yaw, data.mapper_initial_yaw || 0.0)} ${yawDeg(data.yaw)}`;
+      }
+
+      // Sensor bars
+      const updateBar = (prefix, val) => {
+        const pct = Math.min(100, (val / SENSOR_MAX) * 100);
+        const color = val < 0.25 ? '#ef4444' : val < 0.5 ? '#fbbf24' : '#22c55e';
+        document.getElementById(`sensor${prefix}Bar`).style.width = `${pct}%`;
+        document.getElementById(`sensor${prefix}Bar`).style.background = color;
+        document.getElementById(`sensor${prefix}`).textContent =
+          val < 9 ? `${val.toFixed(2)}m` : '>2m';
+      };
+
+      if (data.front_dist !== undefined) updateBar('Front', data.front_dist);
+      if (data.left_dist !== undefined) updateBar('Left', data.left_dist);
+      if (data.right_dist !== undefined) updateBar('Right', data.right_dist);
+
+      // Coverage stats
+      const free = data.free_cells || 0;
+      const wall = data.wall_cells || 0;
+      const unk = data.unknown_cells || 0;
+      const total = free + wall + unk;
+      const exploredPct = total > 0 ? Math.round(((free + wall) / total) * 100) : 0;
+
+      document.getElementById('statFree').textContent = free;
+      document.getElementById('statWall').textContent = wall;
+      document.getElementById('statUnknown').textContent = unk;
+      document.getElementById('statExplored').textContent = `${exploredPct}%`;
+      document.getElementById('coveragePct').textContent = `${exploredPct}%`;
+      document.getElementById('progressFill').style.width = `${exploredPct}%`;
+    }
+
+    // ============================================================
+    // NAV GRID RENDERING
+    // ============================================================
+    function renderNavGrid(data) {
+      const container = document.getElementById('grid');
+      if (!mapData.length) {
+        container.innerHTML = '<div style="color:var(--text-secondary);padding:40px;text-align:center;">Waiting for map data...</div>';
+        return;
+      }
+
+      const rows = mapData.length;
+      const cols = mapData[0].length;
+
+      const pathSet = new Set();
+      const pathVisitedSet = new Set();
+      for (let i = 0; i < pathCells.length; i++) {
+        const key = `${pathCells[i][0]},${pathCells[i][1]}`;
+        if (i < pathIndex) pathVisitedSet.add(key);
+        else pathSet.add(key);
+      }
+
+      container.style.gridTemplateColumns = `repeat(${cols}, minmax(14px, 1fr))`;
+      container.style.transform = '';
+
+      const existingCells = container.children.length;
+      if (existingCells !== rows * cols) {
+        container.innerHTML = '';
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const cell = document.createElement('div');
+            cell.className = 'cell';
+            cell.dataset.x = c;
+            cell.dataset.y = r;
+            cell.addEventListener('click', onNavCellClick);
+            container.appendChild(cell);
+          }
+        }
+      }
+
+      const carArrow = headingToArrow(heading, data.map_zero_yaw || 0.0);
+      const cells = container.children;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const cell = cells[r * cols + c];
+          const val = mapData[r][c];
+          const key = `${c},${r}`;
+          const isCar = positionSet && (c === carPos.x && r === carPos.y);
+          const isTarget = targetPos && (c === targetPos.x && r === targetPos.y);
+          const isPath = pathSet.has(key);
+          const isPathVisited = pathVisitedSet.has(key);
+
+          let cls = 'cell';
+          if (isCar) cls += ' cell-car';
+          else if (isTarget) cls += ' cell-target';
+          else if (isPath) cls += ' cell-path';
+          else if (isPathVisited) cls += ' cell-path-visited';
+          else if (val === 2) cls += ' cell-wall';
+          else if (val === 1) cls += ' cell-free';
+          else cls += ' cell-unknown';
+
+          cell.className = cls;
+          cell.textContent = isCar ? carArrow : (isTarget ? '◎' : '');
+        }
+      }
+    }
+
+    // ============================================================
+    // MAPPER GRID RENDERING
+    // ============================================================
+    // The mapper's internal grid axes:
+    //   grid col (x) increases  => Gazebo direction initial_yaw
+    //   grid row (y) increases  => Gazebo direction step_down_yaw
+    //                             (but sweep_vertical_dir=-1 means robot
+    //                              actually steps in DECREASING y direction
+    //                              for each "row" of sweep)
+    //
+    // Screen display convention (North-up, East-right):
+    //   screen col increases => Gazebo East  (yaw=0)
+    //   screen row increases => Gazebo South (yaw=-pi/2)
+    //
+    // We compute a 2x2 integer rotation matrix that converts grid (col,row)
+    // into screen (col,row) by snapping initial_yaw and step_down_yaw to
+    // the nearest 90° cardinal direction.
+    function buildGridToScreen(initialYaw, stepDownYaw) {
+      // Snap a yaw angle to the nearest 90° step index:
+      //   0=East, 1=North, 2=West, 3=South
+      function snapDir(yaw) {
+        let a = ((yaw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+        return Math.round(a / (Math.PI / 2)) % 4;
+      }
+      // Screen axes: col+ = East(0), row+ = South(3)
+      // For a given Gazebo cardinal direction (0=E,1=N,2=W,3=S),
+      // return the [dScreenCol, dScreenRow] unit vector on screen.
+      function gazetoDirVec(dir) {
+        // East=right, North=up (row-), West=left, South=down (row+)
+        return [[ 1, 0], [0,-1], [-1, 0], [0, 1]][dir];
+      }
+      const gxVec = gazetoDirVec(snapDir(initialYaw));   // grid +x on screen
+      const gyVec = gazetoDirVec(snapDir(stepDownYaw));   // grid +y on screen
+      return { gxVec, gyVec };
+    }
+
+    function renderMapperGrid(data) {
+      const container = document.getElementById('mapperGrid');
+      if (!mapperData.length) {
+        container.innerHTML = '<div style="color:var(--text-secondary);padding:40px;text-align:center;">Waiting for mapper data...</div>';
+        return;
+      }
+
+      const initialYaw = data.mapper_initial_yaw || 0.0;
+      const stepDownYaw = (data.step_down_yaw !== undefined) ? data.step_down_yaw : (initialYaw - Math.PI / 2);
+      const { gxVec, gyVec } = buildGridToScreen(initialYaw, stepDownYaw);
+
+      const size = mapperData.length;
+      container.style.transform = '';
+
+      // Compute screen grid size needed
+      // Each grid cell (col, row) maps to screen position:
+      //   sc = col*gxVec[0] + row*gyVec[0]
+      //   sr = col*gxVec[1] + row*gyVec[1]
+      // Find min sc and sr across all corners to shift origin to 0.
+      const corners = [
+        [0, 0], [size - 1, 0], [0, size - 1], [size - 1, size - 1]
+      ];
+      let minSC = Infinity, minSR = Infinity, maxSC = -Infinity, maxSR = -Infinity;
+      for (const [gc, gr] of corners) {
+        const sc = gc * gxVec[0] + gr * gyVec[0];
+        const sr = gc * gxVec[1] + gr * gyVec[1];
+        if (sc < minSC) minSC = sc;
+        if (sr < minSR) minSR = sr;
+        if (sc > maxSC) maxSC = sc;
+        if (sr > maxSR) maxSR = sr;
+      }
+      const screenCols = maxSC - minSC + 1;
+      const screenRows = maxSR - minSR + 1;
+
+      container.style.gridTemplateColumns = `repeat(${screenCols}, minmax(10px, 1fr))`;
+
+      const totalCells = screenRows * screenCols;
+      if (container.children.length !== totalCells) {
+        container.innerHTML = '';
+        for (let i = 0; i < totalCells; i++) {
+          const cell = document.createElement('div');
+          cell.className = 'cell cell-unknown';
+          container.appendChild(cell);
+        }
+      }
+
+      // Clear all cells first
+      const cells = container.children;
+      for (let i = 0; i < cells.length; i++) {
+        cells[i].className = 'cell cell-unknown';
+        cells[i].textContent = '';
+      }
+
+      // Direction arrow: use absolute Gazebo yaw relative to East (screen right)
+      // headingToArrow with zero_yaw=0 gives East-relative arrow (matches screen)
+      const mapperCarArrow = headingToArrow(mapperYaw, 0.0);
+
+      // Place each grid cell at the correct screen position
+      for (let gr = 0; gr < size; gr++) {
+        for (let gc = 0; gc < size; gc++) {
+          const sc = gc * gxVec[0] + gr * gyVec[0] - minSC;
+          const sr = gc * gxVec[1] + gr * gyVec[1] - minSR;
+          const idx = sr * screenCols + sc;
+          if (idx < 0 || idx >= totalCells) continue;
+          const cell = cells[idx];
+          const val = mapperData[gr][gc];
+          const isCar = (gc === mapperCarX && gr === mapperCarY);
+
+          let cls = 'cell';
+          if (isCar) cls += ' cell-mapper-car';
+          else if (val === 2) cls += ' cell-wall';
+          else if (val === 1) cls += ' cell-mapper-free';
+          else cls += ' cell-unknown';
+
+          cell.className = cls;
+          cell.textContent = isCar ? mapperCarArrow : '';
+        }
+      }
+    }
+
+    // ============================================================
+    // NAV CELL CLICK
+    // ============================================================
+    function onNavCellClick(e) {
+      const x = parseInt(e.target.dataset.x);
+      const y = parseInt(e.target.dataset.y);
+      if (isNaN(x) || isNaN(y)) return;
+      if (!mapData[y] || mapData[y][x] !== 1) return;
+
+      if (setPosMode) {
+        const my = parseFloat(document.getElementById('selMapYaw').value);
+        sendNavCommand({ action: 'set_position', pos_x: x, pos_y: y, map_yaw: my });
+        showToast(`Car position set to (${x}, ${y})`);
+        setPosMode = false;
+        document.getElementById('btnSetPos').classList.remove('active');
+        return;
+      }
+
+      targetPos = { x, y };
+      document.getElementById('targetDisplay').textContent = `Target: (${x}, ${y})`;
+      if (positionSet) document.getElementById('btnNavigate').disabled = false;
+      renderNavGrid();
+      showToast(`Target set to (${x}, ${y})`);
+    }
+
+    function toggleSetPosMode() {
+      setPosMode = !setPosMode;
+      const btn = document.getElementById('btnSetPos');
+      if (setPosMode) {
+        btn.classList.add('active');
+        showToast('Click a free cell to set car position');
+      } else {
+        btn.classList.remove('active');
+      }
+    }
+
+    function clearTarget() {
+      targetPos = null;
+      document.getElementById('targetDisplay').textContent = 'Click a free cell to set target';
+      document.getElementById('btnNavigate').disabled = true;
+      renderNavGrid();
+    }
+
+    // ============================================================
+    // NAV COMMANDS
+    // ============================================================
+    async function sendNavCommand(cmd) {
+      try {
+        const res = await fetch('/command', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(cmd)
+        });
+        const data = await res.json();
+        if (data.status === 'ok') {
+          showToast(`Command sent: ${cmd.action}`);
+        } else {
+          showToast(`Error: ${data.error}`, true);
+        }
+      } catch (e) {
+        showToast(`Failed to send command: ${e.message}`, true);
+      }
+    }
+
+    function sendNavigate() {
+      if (!targetPos) { showToast('Please select a target cell first', true); return; }
+      if (!positionSet) { showToast('Please set car position first', true); return; }
+      sendNavCommand({ action: 'navigate', target_x: targetPos.x, target_y: targetPos.y });
+    }
+
+    function sendFullScan() {
+      if (!positionSet) { showToast('Please set car position first', true); return; }
+      sendNavCommand({ action: 'full_scan' });
+    }
+
+    function sendStop() { sendNavCommand({ action: 'stop' }); }
+
+    // ============================================================
+    // MAPPER COMMANDS
+    // ============================================================
+    async function sendMapperCommand(action) {
+      try {
+        const res = await fetch('/mapper-command', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action })
+        });
+        const data = await res.json();
+        if (data.status === 'ok') {
+          showToast(`Mapper: ${action}`);
+        } else {
+          showToast(`Error: ${data.error}`, true);
+        }
+      } catch (e) {
+        showToast(`Mapper command failed: ${e.message}`, true);
+      }
+    }
+
+    // ============================================================
+    // TOAST
+    // ============================================================
+    let toastTimer = null;
+    function showToast(msg, isError = false) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.style.borderColor = isError ? 'var(--danger)' : 'var(--accent)';
+      toast.classList.add('show');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.remove('show'), 3000);
+    }
+
+    // ============================================================
+    // INIT
+    // ============================================================
+    setInterval(pollAll, POLL_INTERVAL);
+    pollAll();
+  </script>
+</body>
+
+</html>

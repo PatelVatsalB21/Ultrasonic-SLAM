@@ -1,0 +1,21 @@
+﻿# Build & IDE artifacts
+build/
+install/
+log/
+.pio/
+.vscode/
+*.exe
+*.o
+*.obj
+
+# AI assistant & agent files
+.claude/
+CLAUDE.md
+
+# Partial docs (excluded until filtered/cleaned)
+docs/
+
+# Large simulation recordings & debug logs
+*.mkv
+*.mp4
+*.log

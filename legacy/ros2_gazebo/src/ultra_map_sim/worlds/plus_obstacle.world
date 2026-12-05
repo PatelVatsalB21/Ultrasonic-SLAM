@@ -1,0 +1,94 @@
+<?xml version="1.0" ?>
+<sdf version="1.6">
+  <world name="plus_obstacle_world">
+    <include><uri>model://ground_plane</uri></include>
+    <include><uri>model://sun</uri></include>
+
+    
+
+
+    <!-- <physics type='ode'>
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>2</real_time_factor>
+      <real_time_update_rate>2000</real_time_update_rate>
+      <ode>
+        <solver>
+          <type>quick</type>
+          <iters>50</iters>
+          <sor>1.3</sor>
+        </solver>
+      </ode>
+    </physics> -->
+
+    <scene>
+      <shadows>false</shadows>
+      <grid>false</grid>
+      <origin_visual>false</origin_visual>
+    </scene>
+
+    <gui fullscreen="false">
+      <camera name="top_view">
+        <pose>0 0 12 0 1.57 0</pose>
+      </camera>
+    </gui>
+
+    <!-- Vertical top -->
+    <model name="wall_v_top_l"><static>true</static><pose>-1 1.5 0.5 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.2 1 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.2 1 1</size></box></geometry></visual></link></model>
+
+    <model name="wall_v_top_r"><static>true</static><pose>1 1.5 0.5 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.2 1 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.2 1 1</size></box></geometry></visual></link></model>
+
+    <!-- Vertical bottom -->
+    <model name="wall_v_bot_l"><static>true</static><pose>-1 -1.5 0.5 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.2 1 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.2 1 1</size></box></geometry></visual></link></model>
+
+    <model name="wall_v_bot_r"><static>true</static><pose>1 -1.5 0.5 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.2 1 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.2 1 1</size></box></geometry></visual></link></model>
+
+    <!-- Horizontal left -->
+    <model name="wall_h_left_t"><static>true</static><pose>-1.5 1 0.5 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>1 0.2 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>1 0.2 1</size></box></geometry></visual></link></model>
+
+    <model name="wall_h_left_b"><static>true</static><pose>-1.5 -1 0.5 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>1 0.2 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>1 0.2 1</size></box></geometry></visual></link></model>
+
+    <!-- Horizontal right -->
+    <model name="wall_h_right_t"><static>true</static><pose>1.5 1 0.5 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>1 0.2 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>1 0.2 1</size></box></geometry></visual></link></model>
+
+    <model name="wall_h_right_b"><static>true</static><pose>1.5 -1 0.5 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>1 0.2 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>1 0.2 1</size></box></geometry></visual></link></model>
+
+    <!-- Outer caps -->
+    <model name="cap_top"><static>true</static><pose>0 2 0.5 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>2.1 0.2 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>2.1 0.2 1</size></box></geometry></visual></link></model>
+
+    <model name="cap_bot"><static>true</static><pose>0 -2 0.5 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>2.1 0.2 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>2.1 0.2 1</size></box></geometry></visual></link></model>
+
+    <model name="cap_left"><static>true</static><pose>-2 0 0.5 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.2 2.1 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.2 2.1 1</size></box></geometry></visual></link></model>
+
+    <model name="cap_right"><static>true</static><pose>2 0 0.5 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.2 2.1 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.2 2.1 1</size></box></geometry></visual></link></model>
+
+    <!-- Center Obstacle (2 blocks = 1 meter based on 0.5m blocks) -->
+    <model name="obstacle_center"><static>true</static><pose>0 0 0 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.5 0.5 0.5</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.5 0.5 0.5</size></box></geometry></visual></link></model>
+
+  </world>
+</sdf>

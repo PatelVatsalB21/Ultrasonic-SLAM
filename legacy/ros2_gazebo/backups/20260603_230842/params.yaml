@@ -1,0 +1,50 @@
+ultra_mapper:
+  ros__parameters:
+
+    # ── Motion control ─────────────────────────────────────────────────────────
+    speed: 0.5                       # m/s linear forward command
+    min_safe_dist: 0.30              # front stop-before-wall threshold (m)
+    min_safe_dist_side: 0.10         # side obstacle threshold (m)
+    min_safe_dist_front: 0.20        # front-left/right diagonal threshold (m)
+
+    # ── Block / grid geometry ──────────────────────────────────────────────────
+    oneblock_dist_m: 0.30            # meters per grid block (encoder distance per block)
+    iterable_dist: 0.40              # side-sensor gap needed to continue next row (m)
+    iterable_dist_find_space: 0.60   # side-sensor gap needed during FIND_SPACE (m)
+    reentry_hysteresis: 0.1          # extra guard above iterable_dist to confirm row re-entry (m)
+    overshoot_tolerance: 0.15       # rounds up if enc_dist >= (1-tol)*oneblock_dist_m at wall hit (0.15 = commit if >=85% done)
+    overshoot_ignore_ratio: 0.05    # if carry/overshoot < this fraction of oneblock_dist_m, discard it (reduces oscillation from noise)
+    reverse_brake_margin_m: 0.025    # pre-stop margin (m): stops reverse early to absorb motor coast + odom latency
+    forward_brake_margin_m: 0.010    # pre-stop margin (m): fires block commit early to absorb forward coast overshoot
+    wheel_radius_enc: 0.05           # wheel radius in metres (must match URDF)
+
+    # ── Heading control ─────────────────────────────────────────────────────────
+    yaw_tolerance: 0.005              # radians — heading dead-band for IMU turn exit
+    heading_correction_kp: 1.2       # proportional gain for inline heading correction (rad/s per rad)
+    heading_max_correction: 0.08     # max angular velocity clamp for inline correction (rad/s)
+
+    # ── IMU proportional turn ──────────────────────────────────────────────────
+    use_proportional_turn: true
+    turn_kp: 1.2                     # angular gain during spot turns (rad/s per rad error)
+    turn_max_vel: 1.0                # max angular velocity during turns (rad/s)
+    turn_min_vel: 0.10               # min angular velocity to prevent stall during turns (rad/s) [legacy - not used in 3-zone controller]
+    turn_creep_zone: 0.15            # |error| threshold to switch from fast to creep speed (rad, ~8.5°)
+    turn_creep_vel: 0.05             # angular velocity in the creep zone (rad/s) — no min-vel floor = no overshoot
+
+    # ── State-machine timing / mapping ──────────────────────────────────────────
+    initial_mapsize: 10              # initial grid side length (cells)
+    smart_map_expand: False           # true: grow map by map_grow_factor; false: original 2x scheme
+    map_grow_factor: 1.25            # +25% size per expansion (min 1.05) if smart_map_expand=true
+    servo_settle_ticks: 40           # ticks to wait after commanding servo
+    wait_scan_ticks: 7               # ticks to wait after 180° IMU turn for sensor data
+    side_confirm_ticks: 3            # consecutive clear side readings to confirm open gap
+    obstacle_confirm_ticks: 3        # consecutive blocked readings to confirm obstacle
+
+    # ── Wall-marking thresholds ─────────────────────────────────────────────────
+    parallel_extra_margin: 0.2      # added to iterable_dist for parallel-wall marking (m)
+    wall_near_dist: 0.35             # distance considered "very close" to front wall (m)
+    turn_front_margin: 0.15          # extra safety clearance before allowing turns (m)
+    free_max_side_dist: 0.60         # max side-dist to write FREE in markParallelWalls (FS-1, 2×oneblock)
+
+    # ── Post-sweep exploration ───────────────────────────────────────────────────
+    explore_unknown_enabled: true    # true=physically visit reachable UNKNOWN areas; false=skip and stop immediately

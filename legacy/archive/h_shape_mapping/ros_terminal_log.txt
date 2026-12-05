@@ -1,0 +1,425 @@
+v@v:/media/v/Data/ros2_ws$ colcon build
+Starting >>> ultra_host_sim
+Starting >>> ultra_map_sim
+[0.292s] WARNING:colcon.colcon_cmake.task.cmake.build:Could not run installation step for package 'ultra_host_sim' because it has no 'install' target
+Finished <<< ultra_host_sim [0.07s]
+Finished <<< ultra_map_sim [0.09s]                  
+
+Summary: 2 packages finished [0.27s]
+v@v:/media/v/Data/ros2_ws$ source install/setup.bash
+v@v:/media/v/Data/ros2_ws$ ros2 launch ultra_map_sim sim.launch.py world:=h_shape dashboard:=true gui:=true autostart:=true
+[INFO] [launch]: All log files can be found below /home/v/.ros/log/2026-12-05-15-20-13-979848-v-5184
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [gzserver-1]: process started with pid [5186]
+[INFO] [gzclient-2]: process started with pid [5188]
+[INFO] [robot_state_publisher-3]: process started with pid [5190]
+[INFO] [spawn_entity.py-4]: process started with pid [5192]
+[INFO] [ultra_mapper_node-5]: process started with pid [5194]
+[INFO] [python3-6]: process started with pid [5196]
+[ultra_mapper_node-5] [INFO] [1796464214.271787344] [ultra_mapper]: Debug log will be generated in: /media/v/Data/ros2_ws/ultra_debug.log
+[ultra_mapper_node-5] [INFO] [1796464214.272185794] [ultra_mapper]: Encoder block distance: oneblock_dist_m=0.300  wheel_radius=0.050
+[robot_state_publisher-3] [INFO] [1796464214.276780300] [robot_state_publisher]: got segment base_footprint
+[robot_state_publisher-3] [INFO] [1796464214.276830329] [robot_state_publisher]: got segment base_link
+[robot_state_publisher-3] [INFO] [1796464214.276834562] [robot_state_publisher]: got segment front_left_link
+[robot_state_publisher-3] [INFO] [1796464214.276837135] [robot_state_publisher]: got segment front_left_wheel
+[robot_state_publisher-3] [INFO] [1796464214.276839451] [robot_state_publisher]: got segment front_link
+[robot_state_publisher-3] [INFO] [1796464214.276841322] [robot_state_publisher]: got segment front_right_link
+[robot_state_publisher-3] [INFO] [1796464214.276843195] [robot_state_publisher]: got segment front_right_wheel
+[robot_state_publisher-3] [INFO] [1796464214.276845186] [robot_state_publisher]: got segment imu_link
+[robot_state_publisher-3] [INFO] [1796464214.276846988] [robot_state_publisher]: got segment left_link
+[robot_state_publisher-3] [INFO] [1796464214.276848798] [robot_state_publisher]: got segment rear_left_wheel
+[robot_state_publisher-3] [INFO] [1796464214.276850638] [robot_state_publisher]: got segment rear_right_wheel
+[robot_state_publisher-3] [INFO] [1796464214.276852427] [robot_state_publisher]: got segment right_link
+[ultra_mapper_node-5] [INFO] [1796464214.277442617] [ultra_mapper]: UltraMapper (Option B - direct angles) initialized. Map size=30
+[spawn_entity.py-4] [INFO] [1796464214.580391052] [spawn_entity]: Spawn Entity started
+[spawn_entity.py-4] [INFO] [1796464214.580536919] [spawn_entity]: Loading entity published on topic robot_description
+[spawn_entity.py-4] [INFO] [1796464214.582679229] [spawn_entity]: Waiting for entity xml on robot_description
+[spawn_entity.py-4] [INFO] [1796464214.593970227] [spawn_entity]: Waiting for service /spawn_entity, timeout = 30
+[spawn_entity.py-4] [INFO] [1796464214.594084508] [spawn_entity]: Waiting for service /spawn_entity
+[spawn_entity.py-4] [INFO] [1796464215.351020848] [spawn_entity]: Calling service /spawn_entity
+[spawn_entity.py-4] [INFO] [1796464215.581533078] [spawn_entity]: Spawn status: SpawnEntity: Successfully spawned entity [ultra_robot]
+[gzserver-1] [INFO] [1796464215.592927660] [diff_drive]: Wheel pair 1 separation set to [0.240000m]
+[gzserver-1] [INFO] [1796464215.593177891] [diff_drive]: Wheel pair 1 diameter set to [0.100000m]
+[gzserver-1] [INFO] [1796464215.593810398] [diff_drive]: Subscribed to [/cmd_vel]
+[gzserver-1] [INFO] [1796464215.595045149] [diff_drive]: Advertise odometry on [/odom]
+[gzserver-1] [INFO] [1796464215.596486745] [diff_drive]: Publishing odom transforms between [odom] and [base_footprint]
+[ultra_mapper_node-5] [INFO] [1796464215.616134388] [ultra_mapper]: [ENC] /odom received. Reference set at (1.7000, 1.7000)
+[INFO] [spawn_entity.py-4]: process has finished cleanly [pid 5192]
+[INFO] [ros2-7]: process started with pid [5565]
+[ros2-7] publisher: beginning loop
+[ros2-7] publishing #1: std_msgs.msg.Bool(data=True)
+[ros2-7] 
+[ultra_mapper_node-5] [INFO] [1796464220.076663007] [ultra_mapper]: Mapping STARTED
+[ultra_mapper_node-5] [INFO] [1796464220.127590664] [ultra_mapper]: FSM TRANSITION: IDLE -> MOVE_FORWARD
+[INFO] [ros2-7]: process has finished cleanly [pid 5565]
+[ultra_mapper_node-5] [INFO] [1796464221.027769659] [ultra_mapper]: Position committed: curr_pos=(16,15) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464221.027804232] [ultra_mapper]: Moved forward one block. Total blocks moved: 1
+[ultra_mapper_node-5] [INFO] [1796464221.628141634] [ultra_mapper]: Position committed: curr_pos=(17,15) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464221.628177595] [ultra_mapper]: Moved forward one block. Total blocks moved: 2
+[ultra_mapper_node-5] [INFO] [1796464222.227762925] [ultra_mapper]: Position committed: curr_pos=(18,15) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464222.227797957] [ultra_mapper]: Moved forward one block. Total blocks moved: 3
+[ultra_mapper_node-5] [INFO] [1796464222.827874256] [ultra_mapper]: Position committed: curr_pos=(19,15) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464222.827913051] [ultra_mapper]: Moved forward one block. Total blocks moved: 4
+[ultra_mapper_node-5] [INFO] [1796464223.427753817] [ultra_mapper]: Position committed: curr_pos=(20,15) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464223.427790209] [ultra_mapper]: Moved forward one block. Total blocks moved: 5
+[ultra_mapper_node-5] [INFO] [1796464224.028923812] [ultra_mapper]: Position committed: curr_pos=(21,15) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464224.028962035] [ultra_mapper]: Moved forward one block. Total blocks moved: 6
+[ultra_mapper_node-5] [INFO] [1796464224.627853981] [ultra_mapper]: Position committed: curr_pos=(22,15) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464224.627890299] [ultra_mapper]: Moved forward one block. Total blocks moved: 7
+[ultra_mapper_node-5] [INFO] [1796464225.227874068] [ultra_mapper]: Position committed: curr_pos=(23,15) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464225.227912939] [ultra_mapper]: Moved forward one block. Total blocks moved: 8
+[ultra_mapper_node-5] [INFO] [1796464225.877862689] [ultra_mapper]: Position committed: curr_pos=(24,15) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464225.877908571] [ultra_mapper]: Moved forward one block. Total blocks moved: 9
+[ultra_mapper_node-5] [INFO] [1796464226.427920180] [ultra_mapper]: Position committed: curr_pos=(25,15) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464226.427976216] [ultra_mapper]: Moved forward one block. Total blocks moved: 10
+[ultra_mapper_node-5] [INFO] [1796464227.027854658] [ultra_mapper]: updateMapSegment: prev_pos=(15,15) curr_pos=(26,15) hit_wall=0 State=MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464227.027949208] [ultra_mapper]: [OVERSHOOT_TOLERANCE] enc_dist=0.279 >= 0.255 -> extra block. pos=(26,15)
+[ultra_mapper_node-5] [INFO] [1796464227.027968602] [ultra_mapper]: [MOVE_FORWARD] Wall hit confirmed (dist=0.236) after 11 blocks. enc_dist=0.000
+[ultra_mapper_node-5] [INFO] [1796464227.081565773] [ultra_mapper]: FSM TRANSITION: MOVE_FORWARD -> CHECK_CORNER
+[ultra_mapper_node-5] [INFO] [1796464227.081664887] [ultra_mapper]: [CHECK_CORNER] Clear (dist=0.796 >= 0.400) -> MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464227.129640820] [ultra_mapper]: FSM TRANSITION: CHECK_CORNER -> MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464234.378036748] [ultra_mapper]: Position committed: curr_pos=(26,14) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464234.378079007] [ultra_mapper]: Moved forward one block. Total blocks moved: 12
+[ultra_mapper_node-5] [INFO] [1796464234.378089008] [ultra_mapper]: updateMapSegment: prev_pos=(26,15) curr_pos=(26,14) hit_wall=0 State=MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464234.378139727] [ultra_mapper]: [MOVE_DOWN] Moved down to row 14. Preparing for NEXT_ROW.
+[ultra_mapper_node-5] [INFO] [1796464234.427973798] [ultra_mapper]: FSM TRANSITION: MOVE_DOWN -> NEXT_ROW
+[ultra_mapper_node-5] [INFO] [1796464234.477869052] [ultra_mapper]: [NEXT_ROW] No re-entry (dist=0.186, front=0.493). Flipping direction.
+[ultra_mapper_node-5] [INFO] [1796464240.878115457] [ultra_mapper]: FSM TRANSITION: NEXT_ROW -> MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464241.529284137] [ultra_mapper]: Position committed: curr_pos=(25,14) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464241.529355235] [ultra_mapper]: Moved forward one block. Total blocks moved: 1
+[ultra_mapper_node-5] [INFO] [1796464242.128327379] [ultra_mapper]: Position committed: curr_pos=(24,14) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464242.128376764] [ultra_mapper]: Moved forward one block. Total blocks moved: 2
+[ultra_mapper_node-5] [INFO] [1796464242.778434330] [ultra_mapper]: Position committed: curr_pos=(23,14) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464242.778475987] [ultra_mapper]: Moved forward one block. Total blocks moved: 3
+[ultra_mapper_node-5] [INFO] [1796464243.378164188] [ultra_mapper]: Position committed: curr_pos=(22,14) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464243.378206022] [ultra_mapper]: Moved forward one block. Total blocks moved: 4
+[ultra_mapper_node-5] [INFO] [1796464243.978438162] [ultra_mapper]: Position committed: curr_pos=(21,14) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464243.978481814] [ultra_mapper]: Moved forward one block. Total blocks moved: 5
+[ultra_mapper_node-5] [INFO] [1796464244.578137843] [ultra_mapper]: Position committed: curr_pos=(20,14) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464244.578173800] [ultra_mapper]: Moved forward one block. Total blocks moved: 6
+[ultra_mapper_node-5] [INFO] [1796464245.178283819] [ultra_mapper]: Position committed: curr_pos=(19,14) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464245.178328943] [ultra_mapper]: Moved forward one block. Total blocks moved: 7
+[ultra_mapper_node-5] [INFO] [1796464245.778300530] [ultra_mapper]: Position committed: curr_pos=(18,14) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464245.778341751] [ultra_mapper]: Moved forward one block. Total blocks moved: 8
+[ultra_mapper_node-5] [INFO] [1796464246.378287940] [ultra_mapper]: Position committed: curr_pos=(17,14) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464246.378355661] [ultra_mapper]: Moved forward one block. Total blocks moved: 9
+[ultra_mapper_node-5] [INFO] [1796464246.978274102] [ultra_mapper]: Position committed: curr_pos=(16,14) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464246.978316424] [ultra_mapper]: Moved forward one block. Total blocks moved: 10
+[ultra_mapper_node-5] [INFO] [1796464247.678298404] [ultra_mapper]: updateMapSegment: prev_pos=(26,14) curr_pos=(15,14) hit_wall=0 State=MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464247.678379787] [ultra_mapper]: [MOVE_FORWARD] Wall hit confirmed (dist=0.253) after 11 blocks. enc_dist=0.039
+[ultra_mapper_node-5] [INFO] [1796464247.728182354] [ultra_mapper]: FSM TRANSITION: MOVE_FORWARD -> CHECK_CORNER
+[ultra_mapper_node-5] [INFO] [1796464247.978313370] [ultra_mapper]: [CHECK_CORNER] Clear (dist=0.423 >= 0.400) -> MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464248.028478757] [ultra_mapper]: FSM TRANSITION: CHECK_CORNER -> MOVE_DOWN
+[ultra_mapper_node-5] [WARN] [1796464254.928293024] [ultra_mapper]: [MOVE_DOWN] Blocked confirmed (f=0.26 l=0.38 r=0.34). Switching to FIND_SPACE.
+[ultra_mapper_node-5] [INFO] [1796464254.978543891] [ultra_mapper]: FSM TRANSITION: MOVE_DOWN -> FIND_SPACE
+[ultra_mapper_node-5] [INFO] [1796464262.928536162] [ultra_mapper]: Position committed: curr_pos=(16,14) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464262.928578115] [ultra_mapper]: Moved forward one block. Total blocks moved: 12
+[ultra_mapper_node-5] [INFO] [1796464262.928597423] [ultra_mapper]: updateMapSegment: prev_pos=(15,14) curr_pos=(16,14) hit_wall=0 State=FIND_SPACE
+[ultra_mapper_node-5] [INFO] [1796464263.528583293] [ultra_mapper]: Position committed: curr_pos=(17,14) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464263.528624000] [ultra_mapper]: Moved forward one block. Total blocks moved: 13
+[ultra_mapper_node-5] [INFO] [1796464263.528637528] [ultra_mapper]: updateMapSegment: prev_pos=(16,14) curr_pos=(17,14) hit_wall=0 State=FIND_SPACE
+[ultra_mapper_node-5] [INFO] [1796464264.128560274] [ultra_mapper]: Position committed: curr_pos=(18,14) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464264.128598661] [ultra_mapper]: Moved forward one block. Total blocks moved: 14
+[ultra_mapper_node-5] [INFO] [1796464264.128614561] [ultra_mapper]: updateMapSegment: prev_pos=(17,14) curr_pos=(18,14) hit_wall=0 State=FIND_SPACE
+[ultra_mapper_node-5] [INFO] [1796464264.729668507] [ultra_mapper]: Position committed: curr_pos=(19,14) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464264.729712849] [ultra_mapper]: Moved forward one block. Total blocks moved: 15
+[ultra_mapper_node-5] [INFO] [1796464264.729729564] [ultra_mapper]: updateMapSegment: prev_pos=(18,14) curr_pos=(19,14) hit_wall=0 State=FIND_SPACE
+[ultra_mapper_node-5] [INFO] [1796464265.328609672] [ultra_mapper]: Position committed: curr_pos=(20,14) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464265.328649965] [ultra_mapper]: Moved forward one block. Total blocks moved: 16
+[ultra_mapper_node-5] [INFO] [1796464265.328667983] [ultra_mapper]: updateMapSegment: prev_pos=(19,14) curr_pos=(20,14) hit_wall=0 State=FIND_SPACE
+[ultra_mapper_node-5] [INFO] [1796464265.478560326] [ultra_mapper]: FSM TRANSITION: FIND_SPACE -> MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464272.681980312] [ultra_mapper]: Position committed: curr_pos=(20,13) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464272.682038526] [ultra_mapper]: Moved forward one block. Total blocks moved: 17
+[ultra_mapper_node-5] [INFO] [1796464272.682054169] [ultra_mapper]: updateMapSegment: prev_pos=(20,14) curr_pos=(20,13) hit_wall=0 State=MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464272.682176270] [ultra_mapper]: [MOVE_DOWN] Moved down to row 13. Preparing for NEXT_ROW.
+[ultra_mapper_node-5] [INFO] [1796464272.728731272] [ultra_mapper]: FSM TRANSITION: MOVE_DOWN -> NEXT_ROW
+[ultra_mapper_node-5] [INFO] [1796464272.778823018] [ultra_mapper]: [NEXT_ROW] Found re-entry path (dist=1.842 >= 0.500, front=2.939 OK). Resuming LEFT.
+[ultra_mapper_node-5] [INFO] [1796464279.229232447] [ultra_mapper]: FSM TRANSITION: NEXT_ROW -> MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464280.178986251] [ultra_mapper]: Position committed: curr_pos=(19,13) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464280.179026309] [ultra_mapper]: Moved forward one block. Total blocks moved: 1
+[ultra_mapper_node-5] [INFO] [1796464280.779016232] [ultra_mapper]: Position committed: curr_pos=(18,13) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464280.779053450] [ultra_mapper]: Moved forward one block. Total blocks moved: 2
+[ultra_mapper_node-5] [INFO] [1796464281.378922826] [ultra_mapper]: Position committed: curr_pos=(17,13) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464281.378978928] [ultra_mapper]: Moved forward one block. Total blocks moved: 3
+[ultra_mapper_node-5] [INFO] [1796464281.978984487] [ultra_mapper]: Position committed: curr_pos=(16,13) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464281.979022642] [ultra_mapper]: Moved forward one block. Total blocks moved: 4
+[ultra_mapper_node-5] [INFO] [1796464282.679106942] [ultra_mapper]: updateMapSegment: prev_pos=(20,13) curr_pos=(15,13) hit_wall=0 State=MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464282.679272982] [ultra_mapper]: [MOVE_FORWARD] Wall hit confirmed (dist=0.254) after 5 blocks. enc_dist=0.148
+[ultra_mapper_node-5] [INFO] [1796464282.729080971] [ultra_mapper]: FSM TRANSITION: MOVE_FORWARD -> RE_ENTRY_RECOVERY
+[ultra_mapper_node-5] [INFO] [1796464293.129243515] [ultra_mapper]: Position committed: curr_pos=(17,13) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464293.129290024] [ultra_mapper]: Moved forward one block. Total blocks moved: 6
+[ultra_mapper_node-5] [INFO] [1796464293.729218796] [ultra_mapper]: Position committed: curr_pos=(18,13) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464293.729257388] [ultra_mapper]: Moved forward one block. Total blocks moved: 7
+[ultra_mapper_node-5] [INFO] [1796464294.329286194] [ultra_mapper]: Position committed: curr_pos=(19,13) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464294.329324216] [ultra_mapper]: Moved forward one block. Total blocks moved: 8
+[ultra_mapper_node-5] [INFO] [1796464294.929224135] [ultra_mapper]: Position committed: curr_pos=(20,13) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464294.929260316] [ultra_mapper]: Moved forward one block. Total blocks moved: 9
+[ultra_mapper_node-5] [INFO] [1796464295.529288072] [ultra_mapper]: Position committed: curr_pos=(21,13) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464295.529332714] [ultra_mapper]: Moved forward one block. Total blocks moved: 10
+[ultra_mapper_node-5] [INFO] [1796464295.629473723] [ultra_mapper]: FSM TRANSITION: RE_ENTRY_RECOVERY -> MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464296.579301750] [ultra_mapper]: Position committed: curr_pos=(22,13) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464296.579346296] [ultra_mapper]: Moved forward one block. Total blocks moved: 1
+[ultra_mapper_node-5] [INFO] [1796464297.179335799] [ultra_mapper]: Position committed: curr_pos=(23,13) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464297.179373537] [ultra_mapper]: Moved forward one block. Total blocks moved: 2
+[ultra_mapper_node-5] [INFO] [1796464297.779588549] [ultra_mapper]: Position committed: curr_pos=(24,13) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464297.779621652] [ultra_mapper]: Moved forward one block. Total blocks moved: 3
+[ultra_mapper_node-5] [INFO] [1796464298.379278235] [ultra_mapper]: Position committed: curr_pos=(25,13) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464298.379317556] [ultra_mapper]: Moved forward one block. Total blocks moved: 4
+[ultra_mapper_node-5] [INFO] [1796464298.879225059] [ultra_mapper]: [MOVE_FORWARD] Wall hit confirmed (dist=0.251) after 4 blocks. enc_dist=0.239
+[ultra_mapper_node-5] [INFO] [1796464298.879260878] [ultra_mapper]: updateMapSegment: prev_pos=(15,13) curr_pos=(25,13) hit_wall=1 State=MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464298.929228544] [ultra_mapper]: FSM TRANSITION: MOVE_FORWARD -> CHECK_CORNER
+[ultra_mapper_node-5] [WARN] [1796464299.979323137] [ultra_mapper]: [CHECK_CORNER] Blocked (dist=0.170 < 0.400) -> Finding space...
+[ultra_mapper_node-5] [INFO] [1796464300.029584898] [ultra_mapper]: FSM TRANSITION: CHECK_CORNER -> FIND_SPACE
+[ultra_mapper_node-5] [INFO] [1796464308.681833105] [ultra_mapper]: Position committed: curr_pos=(24,13) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464308.681877523] [ultra_mapper]: Moved forward one block. Total blocks moved: 5
+[ultra_mapper_node-5] [INFO] [1796464308.681896005] [ultra_mapper]: updateMapSegment: prev_pos=(25,13) curr_pos=(24,13) hit_wall=0 State=FIND_SPACE
+[ultra_mapper_node-5] [INFO] [1796464309.279695663] [ultra_mapper]: Position committed: curr_pos=(23,13) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464309.279735196] [ultra_mapper]: Moved forward one block. Total blocks moved: 6
+[ultra_mapper_node-5] [INFO] [1796464309.279761025] [ultra_mapper]: updateMapSegment: prev_pos=(24,13) curr_pos=(23,13) hit_wall=0 State=FIND_SPACE
+[ultra_mapper_node-5] [INFO] [1796464309.879573125] [ultra_mapper]: Position committed: curr_pos=(22,13) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464309.879615272] [ultra_mapper]: Moved forward one block. Total blocks moved: 7
+[ultra_mapper_node-5] [INFO] [1796464309.879636965] [ultra_mapper]: updateMapSegment: prev_pos=(23,13) curr_pos=(22,13) hit_wall=0 State=FIND_SPACE
+[ultra_mapper_node-5] [INFO] [1796464310.479607426] [ultra_mapper]: Position committed: curr_pos=(21,13) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464310.479650034] [ultra_mapper]: Moved forward one block. Total blocks moved: 8
+[ultra_mapper_node-5] [INFO] [1796464310.479672255] [ultra_mapper]: updateMapSegment: prev_pos=(22,13) curr_pos=(21,13) hit_wall=0 State=FIND_SPACE
+[ultra_mapper_node-5] [INFO] [1796464310.629452307] [ultra_mapper]: FSM TRANSITION: FIND_SPACE -> MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464317.579806282] [ultra_mapper]: Position committed: curr_pos=(21,12) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464317.579848524] [ultra_mapper]: Moved forward one block. Total blocks moved: 9
+[ultra_mapper_node-5] [INFO] [1796464317.579859539] [ultra_mapper]: updateMapSegment: prev_pos=(21,13) curr_pos=(21,12) hit_wall=0 State=MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464317.579914104] [ultra_mapper]: [MOVE_DOWN] Moved down to row 12. Preparing for NEXT_ROW.
+[ultra_mapper_node-5] [INFO] [1796464317.629716868] [ultra_mapper]: FSM TRANSITION: MOVE_DOWN -> NEXT_ROW
+[ultra_mapper_node-5] [INFO] [1796464317.679606065] [ultra_mapper]: [NEXT_ROW] Found re-entry path (dist=1.741 >= 0.500, front=2.716 OK). Resuming RIGHT.
+[ultra_mapper_node-5] [INFO] [1796464324.079838167] [ultra_mapper]: FSM TRANSITION: NEXT_ROW -> MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464324.429814494] [ultra_mapper]: [MOVE_FORWARD] Wall hit confirmed (dist=0.230) after 0 blocks. enc_dist=0.118
+[ultra_mapper_node-5] [INFO] [1796464324.479762818] [ultra_mapper]: FSM TRANSITION: MOVE_FORWARD -> RE_ENTRY_RECOVERY
+[ultra_mapper_node-5] [INFO] [1796464333.130112503] [ultra_mapper]: FSM TRANSITION: RE_ENTRY_RECOVERY -> MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464333.780324126] [ultra_mapper]: Position committed: curr_pos=(20,12) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464333.780830823] [ultra_mapper]: Moved forward one block. Total blocks moved: 1
+[ultra_mapper_node-5] [INFO] [1796464334.080134966] [ultra_mapper]: [MOVE_FORWARD] Wall hit confirmed (dist=0.244) after 1 blocks. enc_dist=0.139
+[ultra_mapper_node-5] [INFO] [1796464334.080485870] [ultra_mapper]: updateMapSegment: prev_pos=(21,12) curr_pos=(20,12) hit_wall=1 State=MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464334.130043172] [ultra_mapper]: FSM TRANSITION: MOVE_FORWARD -> CHECK_CORNER
+[ultra_mapper_node-5] [INFO] [1796464334.780212369] [ultra_mapper]: [CHECK_CORNER] Clear (dist=2.643 >= 0.400) -> MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464334.830055567] [ultra_mapper]: FSM TRANSITION: CHECK_CORNER -> MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464341.580353510] [ultra_mapper]: Position committed: curr_pos=(20,11) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464341.580394082] [ultra_mapper]: Moved forward one block. Total blocks moved: 2
+[ultra_mapper_node-5] [INFO] [1796464341.580403741] [ultra_mapper]: updateMapSegment: prev_pos=(20,12) curr_pos=(20,11) hit_wall=0 State=MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464341.580452557] [ultra_mapper]: [MOVE_DOWN] Moved down to row 11. Preparing for NEXT_ROW.
+[ultra_mapper_node-5] [INFO] [1796464341.630369321] [ultra_mapper]: FSM TRANSITION: MOVE_DOWN -> NEXT_ROW
+[ultra_mapper_node-5] [INFO] [1796464341.680258104] [ultra_mapper]: [NEXT_ROW] No re-entry (dist=0.321, front=2.416). Flipping direction.
+[ultra_mapper_node-5] [INFO] [1796464348.130340724] [ultra_mapper]: FSM TRANSITION: NEXT_ROW -> MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464348.830423001] [ultra_mapper]: updateMapSegment: prev_pos=(20,11) curr_pos=(21,11) hit_wall=0 State=MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464348.830504092] [ultra_mapper]: [OVERSHOOT_TOLERANCE] enc_dist=0.282 >= 0.255 -> extra block. pos=(21,11)
+[ultra_mapper_node-5] [INFO] [1796464348.830527639] [ultra_mapper]: [MOVE_FORWARD] Wall hit confirmed (dist=0.237) after 1 blocks. enc_dist=0.000
+[ultra_mapper_node-5] [INFO] [1796464348.880498353] [ultra_mapper]: FSM TRANSITION: MOVE_FORWARD -> CHECK_CORNER
+[ultra_mapper_node-5] [INFO] [1796464348.880556589] [ultra_mapper]: [CHECK_CORNER] Clear (dist=2.342 >= 0.400) -> MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464348.930383768] [ultra_mapper]: FSM TRANSITION: CHECK_CORNER -> MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464355.780643467] [ultra_mapper]: Position committed: curr_pos=(21,10) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464355.780678476] [ultra_mapper]: Moved forward one block. Total blocks moved: 2
+[ultra_mapper_node-5] [INFO] [1796464355.780687236] [ultra_mapper]: updateMapSegment: prev_pos=(21,11) curr_pos=(21,10) hit_wall=0 State=MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464355.780735408] [ultra_mapper]: [MOVE_DOWN] Moved down to row 10. Preparing for NEXT_ROW.
+[ultra_mapper_node-5] [INFO] [1796464355.833392149] [ultra_mapper]: FSM TRANSITION: MOVE_DOWN -> NEXT_ROW
+[ultra_mapper_node-5] [INFO] [1796464355.880844267] [ultra_mapper]: [NEXT_ROW] No re-entry (dist=0.163, front=2.093). Flipping direction.
+[ultra_mapper_node-5] [INFO] [1796464362.380683644] [ultra_mapper]: FSM TRANSITION: NEXT_ROW -> MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464363.131006981] [ultra_mapper]: Position committed: curr_pos=(20,10) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464363.131046134] [ultra_mapper]: Moved forward one block. Total blocks moved: 1
+[ultra_mapper_node-5] [INFO] [1796464363.380768423] [ultra_mapper]: [MOVE_FORWARD] Wall hit confirmed (dist=0.237) after 1 blocks. enc_dist=0.132
+[ultra_mapper_node-5] [INFO] [1796464363.380805372] [ultra_mapper]: updateMapSegment: prev_pos=(21,10) curr_pos=(20,10) hit_wall=1 State=MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464363.433832509] [ultra_mapper]: FSM TRANSITION: MOVE_FORWARD -> CHECK_CORNER
+[ultra_mapper_node-5] [INFO] [1796464364.080767392] [ultra_mapper]: [CHECK_CORNER] Clear (dist=2.026 >= 0.400) -> MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464364.130752488] [ultra_mapper]: FSM TRANSITION: CHECK_CORNER -> MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464370.881017167] [ultra_mapper]: Position committed: curr_pos=(20,9) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464370.881067848] [ultra_mapper]: Moved forward one block. Total blocks moved: 2
+[ultra_mapper_node-5] [INFO] [1796464370.881083445] [ultra_mapper]: updateMapSegment: prev_pos=(20,10) curr_pos=(20,9) hit_wall=0 State=MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464370.881183583] [ultra_mapper]: [MOVE_DOWN] Moved down to row 9. Preparing for NEXT_ROW.
+[ultra_mapper_node-5] [INFO] [1796464370.930861941] [ultra_mapper]: FSM TRANSITION: MOVE_DOWN -> NEXT_ROW
+[ultra_mapper_node-5] [INFO] [1796464370.981147463] [ultra_mapper]: [NEXT_ROW] No re-entry (dist=0.309, front=1.797). Flipping direction.
+[ultra_mapper_node-5] [INFO] [1796464377.531144705] [ultra_mapper]: FSM TRANSITION: NEXT_ROW -> MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464378.232527419] [ultra_mapper]: updateMapSegment: prev_pos=(20,9) curr_pos=(21,9) hit_wall=0 State=MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464378.232640737] [ultra_mapper]: [MOVE_FORWARD] Wall hit confirmed (dist=0.256) after 1 blocks. enc_dist=0.000
+[ultra_mapper_node-5] [INFO] [1796464378.281348771] [ultra_mapper]: FSM TRANSITION: MOVE_FORWARD -> CHECK_CORNER
+[ultra_mapper_node-5] [INFO] [1796464378.281418590] [ultra_mapper]: [CHECK_CORNER] Clear (dist=1.729 >= 0.400) -> MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464378.331084119] [ultra_mapper]: FSM TRANSITION: CHECK_CORNER -> MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464385.331291120] [ultra_mapper]: Position committed: curr_pos=(21,8) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464385.331328140] [ultra_mapper]: Moved forward one block. Total blocks moved: 2
+[ultra_mapper_node-5] [INFO] [1796464385.331337184] [ultra_mapper]: updateMapSegment: prev_pos=(21,9) curr_pos=(21,8) hit_wall=0 State=MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464385.331399861] [ultra_mapper]: [MOVE_DOWN] Moved down to row 8. Preparing for NEXT_ROW.
+[ultra_mapper_node-5] [INFO] [1796464385.381346539] [ultra_mapper]: FSM TRANSITION: MOVE_DOWN -> NEXT_ROW
+[ultra_mapper_node-5] [INFO] [1796464385.431243928] [ultra_mapper]: [NEXT_ROW] No re-entry (dist=0.175, front=1.501). Flipping direction.
+[ultra_mapper_node-5] [INFO] [1796464391.781548560] [ultra_mapper]: FSM TRANSITION: NEXT_ROW -> MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464392.481593839] [ultra_mapper]: Position committed: curr_pos=(20,8) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464392.481637179] [ultra_mapper]: Moved forward one block. Total blocks moved: 1
+[ultra_mapper_node-5] [INFO] [1796464392.781713175] [ultra_mapper]: [MOVE_FORWARD] Wall hit confirmed (dist=0.238) after 1 blocks. enc_dist=0.139
+[ultra_mapper_node-5] [INFO] [1796464392.781757938] [ultra_mapper]: updateMapSegment: prev_pos=(21,8) curr_pos=(20,8) hit_wall=1 State=MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464392.831502937] [ultra_mapper]: FSM TRANSITION: MOVE_FORWARD -> CHECK_CORNER
+[ultra_mapper_node-5] [INFO] [1796464393.532115304] [ultra_mapper]: [CHECK_CORNER] Clear (dist=1.433 >= 0.400) -> MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464393.581527952] [ultra_mapper]: FSM TRANSITION: CHECK_CORNER -> MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464400.331645944] [ultra_mapper]: Position committed: curr_pos=(20,7) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464400.331693219] [ultra_mapper]: Moved forward one block. Total blocks moved: 2
+[ultra_mapper_node-5] [INFO] [1796464400.331707170] [ultra_mapper]: updateMapSegment: prev_pos=(20,8) curr_pos=(20,7) hit_wall=0 State=MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464400.331793241] [ultra_mapper]: [MOVE_DOWN] Moved down to row 7. Preparing for NEXT_ROW.
+[ultra_mapper_node-5] [INFO] [1796464400.381534339] [ultra_mapper]: FSM TRANSITION: MOVE_DOWN -> NEXT_ROW
+[ultra_mapper_node-5] [INFO] [1796464400.431499582] [ultra_mapper]: [NEXT_ROW] No re-entry (dist=0.321, front=1.210). Flipping direction.
+[ultra_mapper_node-5] [INFO] [1796464406.931231048] [ultra_mapper]: FSM TRANSITION: NEXT_ROW -> MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464407.581170226] [ultra_mapper]: updateMapSegment: prev_pos=(20,7) curr_pos=(21,7) hit_wall=0 State=MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464407.581240247] [ultra_mapper]: [OVERSHOOT_TOLERANCE] enc_dist=0.258 >= 0.255 -> extra block. pos=(21,7)
+[ultra_mapper_node-5] [INFO] [1796464407.581285376] [ultra_mapper]: [MOVE_FORWARD] Wall hit confirmed (dist=0.260) after 1 blocks. enc_dist=0.000
+[ultra_mapper_node-5] [INFO] [1796464407.631156390] [ultra_mapper]: FSM TRANSITION: MOVE_FORWARD -> CHECK_CORNER
+[ultra_mapper_node-5] [INFO] [1796464407.631204586] [ultra_mapper]: [CHECK_CORNER] Clear (dist=1.134 >= 0.400) -> MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464407.681870908] [ultra_mapper]: FSM TRANSITION: CHECK_CORNER -> MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464414.531127124] [ultra_mapper]: Position committed: curr_pos=(21,6) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464414.531172649] [ultra_mapper]: Moved forward one block. Total blocks moved: 2
+[ultra_mapper_node-5] [INFO] [1796464414.531185275] [ultra_mapper]: updateMapSegment: prev_pos=(21,7) curr_pos=(21,6) hit_wall=0 State=MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464414.531244387] [ultra_mapper]: [MOVE_DOWN] Moved down to row 6. Preparing for NEXT_ROW.
+[ultra_mapper_node-5] [INFO] [1796464414.581018857] [ultra_mapper]: FSM TRANSITION: MOVE_DOWN -> NEXT_ROW
+[ultra_mapper_node-5] [INFO] [1796464414.633168962] [ultra_mapper]: [NEXT_ROW] Found re-entry path (dist=1.642 >= 0.500, front=0.895 OK). Resuming RIGHT.
+[ultra_mapper_node-5] [INFO] [1796464420.980696567] [ultra_mapper]: FSM TRANSITION: NEXT_ROW -> MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464421.730765597] [ultra_mapper]: Position committed: curr_pos=(22,6) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464421.730808870] [ultra_mapper]: Moved forward one block. Total blocks moved: 1
+[ultra_mapper_node-5] [INFO] [1796464422.330629643] [ultra_mapper]: Position committed: curr_pos=(23,6) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464422.330667593] [ultra_mapper]: Moved forward one block. Total blocks moved: 2
+[ultra_mapper_node-5] [INFO] [1796464422.930754046] [ultra_mapper]: Position committed: curr_pos=(24,6) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464422.930806040] [ultra_mapper]: Moved forward one block. Total blocks moved: 3
+[ultra_mapper_node-5] [INFO] [1796464423.530610363] [ultra_mapper]: Position committed: curr_pos=(25,6) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464423.530650586] [ultra_mapper]: Moved forward one block. Total blocks moved: 4
+[ultra_mapper_node-5] [INFO] [1796464424.031715854] [ultra_mapper]: updateMapSegment: prev_pos=(21,6) curr_pos=(26,6) hit_wall=0 State=MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464424.031850657] [ultra_mapper]: [OVERSHOOT_TOLERANCE] enc_dist=0.258 >= 0.255 -> extra block. pos=(26,6)
+[ultra_mapper_node-5] [INFO] [1796464424.031880928] [ultra_mapper]: [MOVE_FORWARD] Wall hit confirmed (dist=0.249) after 5 blocks. enc_dist=0.000
+[ultra_mapper_node-5] [INFO] [1796464424.080540603] [ultra_mapper]: FSM TRANSITION: MOVE_FORWARD -> RE_ENTRY_RECOVERY
+[ultra_mapper_node-5] [INFO] [1796464433.282736113] [ultra_mapper]: Position committed: curr_pos=(24,6) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464433.282787518] [ultra_mapper]: Moved forward one block. Total blocks moved: 6
+[ultra_mapper_node-5] [INFO] [1796464433.880405896] [ultra_mapper]: Position committed: curr_pos=(23,6) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464433.880447410] [ultra_mapper]: Moved forward one block. Total blocks moved: 7
+[ultra_mapper_node-5] [INFO] [1796464434.480680141] [ultra_mapper]: Position committed: curr_pos=(22,6) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464434.480729295] [ultra_mapper]: Moved forward one block. Total blocks moved: 8
+[ultra_mapper_node-5] [INFO] [1796464435.080122722] [ultra_mapper]: Position committed: curr_pos=(21,6) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464435.080167041] [ultra_mapper]: Moved forward one block. Total blocks moved: 9
+[ultra_mapper_node-5] [INFO] [1796464435.681181789] [ultra_mapper]: Position committed: curr_pos=(20,6) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464435.681221983] [ultra_mapper]: Moved forward one block. Total blocks moved: 10
+[ultra_mapper_node-5] [INFO] [1796464435.780138642] [ultra_mapper]: FSM TRANSITION: RE_ENTRY_RECOVERY -> MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464436.880411661] [ultra_mapper]: Position committed: curr_pos=(19,6) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464436.880453861] [ultra_mapper]: Moved forward one block. Total blocks moved: 1
+[ultra_mapper_node-5] [INFO] [1796464437.480041052] [ultra_mapper]: Position committed: curr_pos=(18,6) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464437.480421827] [ultra_mapper]: Moved forward one block. Total blocks moved: 2
+[ultra_mapper_node-5] [INFO] [1796464438.081714894] [ultra_mapper]: Position committed: curr_pos=(17,6) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464438.081756216] [ultra_mapper]: Moved forward one block. Total blocks moved: 3
+[ultra_mapper_node-5] [INFO] [1796464438.679967097] [ultra_mapper]: Position committed: curr_pos=(16,6) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464438.680006052] [ultra_mapper]: Moved forward one block. Total blocks moved: 4
+[ultra_mapper_node-5] [INFO] [1796464439.281248566] [ultra_mapper]: Position committed: curr_pos=(15,6) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464439.281330242] [ultra_mapper]: Moved forward one block. Total blocks moved: 5
+[ultra_mapper_node-5] [INFO] [1796464439.479988875] [ultra_mapper]: [MOVE_FORWARD] Wall hit confirmed (dist=0.244) after 5 blocks. enc_dist=0.089
+[ultra_mapper_node-5] [INFO] [1796464439.480031509] [ultra_mapper]: updateMapSegment: prev_pos=(26,6) curr_pos=(15,6) hit_wall=1 State=MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464439.529866892] [ultra_mapper]: FSM TRANSITION: MOVE_FORWARD -> CHECK_CORNER
+[ultra_mapper_node-5] [INFO] [1796464439.979877921] [ultra_mapper]: [CHECK_CORNER] Clear (dist=0.819 >= 0.400) -> MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464440.030333370] [ultra_mapper]: FSM TRANSITION: CHECK_CORNER -> MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464447.680699344] [ultra_mapper]: Position committed: curr_pos=(15,5) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464447.680861490] [ultra_mapper]: Moved forward one block. Total blocks moved: 6
+[ultra_mapper_node-5] [INFO] [1796464447.680899731] [ultra_mapper]: updateMapSegment: prev_pos=(15,6) curr_pos=(15,5) hit_wall=0 State=MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464447.680968392] [ultra_mapper]: [MOVE_DOWN] Moved down to row 5. Preparing for NEXT_ROW.
+[ultra_mapper_node-5] [INFO] [1796464447.729523319] [ultra_mapper]: FSM TRANSITION: MOVE_DOWN -> NEXT_ROW
+[ultra_mapper_node-5] [INFO] [1796464447.779797842] [ultra_mapper]: [NEXT_ROW] No re-entry (dist=0.327, front=0.537). Flipping direction.
+[ultra_mapper_node-5] [INFO] [1796464454.229369875] [ultra_mapper]: FSM TRANSITION: NEXT_ROW -> MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464454.879456963] [ultra_mapper]: Position committed: curr_pos=(16,5) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464454.879495312] [ultra_mapper]: Moved forward one block. Total blocks moved: 1
+[ultra_mapper_node-5] [INFO] [1796464455.479563145] [ultra_mapper]: Position committed: curr_pos=(17,5) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464455.479610064] [ultra_mapper]: Moved forward one block. Total blocks moved: 2
+[ultra_mapper_node-5] [INFO] [1796464456.079430752] [ultra_mapper]: Position committed: curr_pos=(18,5) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464456.079472530] [ultra_mapper]: Moved forward one block. Total blocks moved: 3
+[ultra_mapper_node-5] [INFO] [1796464456.679352771] [ultra_mapper]: Position committed: curr_pos=(19,5) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464456.679389986] [ultra_mapper]: Moved forward one block. Total blocks moved: 4
+[ultra_mapper_node-5] [INFO] [1796464457.280661974] [ultra_mapper]: Position committed: curr_pos=(20,5) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464457.282330289] [ultra_mapper]: Moved forward one block. Total blocks moved: 5
+[ultra_mapper_node-5] [INFO] [1796464457.879494244] [ultra_mapper]: Position committed: curr_pos=(21,5) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464457.879540079] [ultra_mapper]: Moved forward one block. Total blocks moved: 6
+[ultra_mapper_node-5] [INFO] [1796464458.480473959] [ultra_mapper]: Position committed: curr_pos=(22,5) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464458.480516533] [ultra_mapper]: Moved forward one block. Total blocks moved: 7
+[ultra_mapper_node-5] [INFO] [1796464459.079269277] [ultra_mapper]: Position committed: curr_pos=(23,5) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464459.079311543] [ultra_mapper]: Moved forward one block. Total blocks moved: 8
+[ultra_mapper_node-5] [INFO] [1796464459.681794370] [ultra_mapper]: Position committed: curr_pos=(24,5) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464459.681840456] [ultra_mapper]: Moved forward one block. Total blocks moved: 9
+[ultra_mapper_node-5] [INFO] [1796464460.279323910] [ultra_mapper]: Position committed: curr_pos=(25,5) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464460.279361278] [ultra_mapper]: Moved forward one block. Total blocks moved: 10
+[ultra_mapper_node-5] [INFO] [1796464460.779439883] [ultra_mapper]: [MOVE_FORWARD] Wall hit confirmed (dist=0.223) after 10 blocks. enc_dist=0.229
+[ultra_mapper_node-5] [INFO] [1796464460.779479132] [ultra_mapper]: updateMapSegment: prev_pos=(15,5) curr_pos=(25,5) hit_wall=1 State=MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464460.829044444] [ultra_mapper]: FSM TRANSITION: MOVE_FORWARD -> CHECK_CORNER
+[ultra_mapper_node-5] [INFO] [1796464461.829156049] [ultra_mapper]: [CHECK_CORNER] Clear (dist=0.475 >= 0.400) -> MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464461.879082213] [ultra_mapper]: FSM TRANSITION: CHECK_CORNER -> MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464468.978914011] [ultra_mapper]: updateMapSegment: prev_pos=(25,5) curr_pos=(25,4) hit_wall=1 State=MOVE_DOWN
+[ultra_mapper_node-5] [INFO] [1796464468.979080766] [ultra_mapper]: [MOVE_DOWN] Block completed during blockage confirm. Switching to NEXT_ROW.
+[ultra_mapper_node-5] [INFO] [1796464469.028895825] [ultra_mapper]: FSM TRANSITION: MOVE_DOWN -> NEXT_ROW
+[ultra_mapper_node-5] [INFO] [1796464469.078766105] [ultra_mapper]: [NEXT_ROW] No re-entry (dist=0.394, front=0.219). Flipping direction.
+[ultra_mapper_node-5] [INFO] [1796464475.478655008] [ultra_mapper]: FSM TRANSITION: NEXT_ROW -> MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464476.179016955] [ultra_mapper]: Position committed: curr_pos=(24,4) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464476.179067814] [ultra_mapper]: Moved forward one block. Total blocks moved: 1
+[ultra_mapper_node-5] [INFO] [1796464476.778738574] [ultra_mapper]: Position committed: curr_pos=(23,4) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464476.778778600] [ultra_mapper]: Moved forward one block. Total blocks moved: 2
+[ultra_mapper_node-5] [INFO] [1796464477.378713794] [ultra_mapper]: Position committed: curr_pos=(22,4) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464477.378755195] [ultra_mapper]: Moved forward one block. Total blocks moved: 3
+[ultra_mapper_node-5] [INFO] [1796464477.978829166] [ultra_mapper]: Position committed: curr_pos=(21,4) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464477.978877420] [ultra_mapper]: Moved forward one block. Total blocks moved: 4
+[ultra_mapper_node-5] [INFO] [1796464478.579525188] [ultra_mapper]: Position committed: curr_pos=(20,4) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464478.579635485] [ultra_mapper]: Moved forward one block. Total blocks moved: 5
+[ultra_mapper_node-5] [INFO] [1796464479.178695133] [ultra_mapper]: Position committed: curr_pos=(19,4) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464479.178743608] [ultra_mapper]: Moved forward one block. Total blocks moved: 6
+[ultra_mapper_node-5] [INFO] [1796464479.778652486] [ultra_mapper]: Position committed: curr_pos=(18,4) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464479.778699717] [ultra_mapper]: Moved forward one block. Total blocks moved: 7
+[ultra_mapper_node-5] [INFO] [1796464480.378484880] [ultra_mapper]: Position committed: curr_pos=(17,4) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464480.378529620] [ultra_mapper]: Moved forward one block. Total blocks moved: 8
+[ultra_mapper_node-5] [INFO] [1796464481.028612603] [ultra_mapper]: Position committed: curr_pos=(16,4) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464481.028662271] [ultra_mapper]: Moved forward one block. Total blocks moved: 9
+[ultra_mapper_node-5] [INFO] [1796464481.628574078] [ultra_mapper]: Position committed: curr_pos=(15,4) direction=LEFT
+[ultra_mapper_node-5] [INFO] [1796464481.628615439] [ultra_mapper]: Moved forward one block. Total blocks moved: 10
+[ultra_mapper_node-5] [INFO] [1796464481.878580740] [ultra_mapper]: [MOVE_FORWARD] Wall hit confirmed (dist=0.249) after 10 blocks. enc_dist=0.129
+[ultra_mapper_node-5] [INFO] [1796464481.878622019] [ultra_mapper]: updateMapSegment: prev_pos=(25,4) curr_pos=(15,4) hit_wall=1 State=MOVE_FORWARD
+[ultra_mapper_node-5] [INFO] [1796464481.928430478] [ultra_mapper]: FSM TRANSITION: MOVE_FORWARD -> CHECK_CORNER
+[ultra_mapper_node-5] [WARN] [1796464482.528503189] [ultra_mapper]: [CHECK_CORNER] Blocked (dist=0.172 < 0.400) -> Finding space...
+[ultra_mapper_node-5] [INFO] [1796464482.578453026] [ultra_mapper]: FSM TRANSITION: CHECK_CORNER -> FIND_SPACE
+[ultra_mapper_node-5] [INFO] [1796464491.228243048] [ultra_mapper]: Position committed: curr_pos=(16,4) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464491.228285846] [ultra_mapper]: Moved forward one block. Total blocks moved: 11
+[ultra_mapper_node-5] [INFO] [1796464491.228304653] [ultra_mapper]: updateMapSegment: prev_pos=(15,4) curr_pos=(16,4) hit_wall=0 State=FIND_SPACE
+[ultra_mapper_node-5] [INFO] [1796464491.878214316] [ultra_mapper]: Position committed: curr_pos=(17,4) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464491.878251175] [ultra_mapper]: Moved forward one block. Total blocks moved: 12
+[ultra_mapper_node-5] [INFO] [1796464491.878272305] [ultra_mapper]: updateMapSegment: prev_pos=(16,4) curr_pos=(17,4) hit_wall=0 State=FIND_SPACE
+[ultra_mapper_node-5] [INFO] [1796464492.478168000] [ultra_mapper]: Position committed: curr_pos=(18,4) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464492.478204131] [ultra_mapper]: Moved forward one block. Total blocks moved: 13
+[ultra_mapper_node-5] [INFO] [1796464492.478222783] [ultra_mapper]: updateMapSegment: prev_pos=(17,4) curr_pos=(18,4) hit_wall=0 State=FIND_SPACE
+[ultra_mapper_node-5] [INFO] [1796464493.078303125] [ultra_mapper]: Position committed: curr_pos=(19,4) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464493.078346038] [ultra_mapper]: Moved forward one block. Total blocks moved: 14
+[ultra_mapper_node-5] [INFO] [1796464493.078367067] [ultra_mapper]: updateMapSegment: prev_pos=(18,4) curr_pos=(19,4) hit_wall=0 State=FIND_SPACE
+[ultra_mapper_node-5] [INFO] [1796464493.628166286] [ultra_mapper]: Position committed: curr_pos=(20,4) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464493.628204573] [ultra_mapper]: Moved forward one block. Total blocks moved: 15
+[ultra_mapper_node-5] [INFO] [1796464493.628221351] [ultra_mapper]: updateMapSegment: prev_pos=(19,4) curr_pos=(20,4) hit_wall=0 State=FIND_SPACE
+[ultra_mapper_node-5] [INFO] [1796464494.278426312] [ultra_mapper]: Position committed: curr_pos=(21,4) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464494.278993381] [ultra_mapper]: Moved forward one block. Total blocks moved: 16
+[ultra_mapper_node-5] [INFO] [1796464494.279228811] [ultra_mapper]: updateMapSegment: prev_pos=(20,4) curr_pos=(21,4) hit_wall=0 State=FIND_SPACE
+[ultra_mapper_node-5] [INFO] [1796464494.881380083] [ultra_mapper]: Position committed: curr_pos=(22,4) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464494.881433963] [ultra_mapper]: Moved forward one block. Total blocks moved: 17
+[ultra_mapper_node-5] [INFO] [1796464494.881459134] [ultra_mapper]: updateMapSegment: prev_pos=(21,4) curr_pos=(22,4) hit_wall=0 State=FIND_SPACE
+[ultra_mapper_node-5] [INFO] [1796464495.478083639] [ultra_mapper]: Position committed: curr_pos=(23,4) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464495.478128352] [ultra_mapper]: Moved forward one block. Total blocks moved: 18
+[ultra_mapper_node-5] [INFO] [1796464495.478152177] [ultra_mapper]: updateMapSegment: prev_pos=(22,4) curr_pos=(23,4) hit_wall=0 State=FIND_SPACE
+[ultra_mapper_node-5] [INFO] [1796464496.080506152] [ultra_mapper]: Position committed: curr_pos=(24,4) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464496.080544935] [ultra_mapper]: Moved forward one block. Total blocks moved: 19
+[ultra_mapper_node-5] [INFO] [1796464496.080562326] [ultra_mapper]: updateMapSegment: prev_pos=(23,4) curr_pos=(24,4) hit_wall=0 State=FIND_SPACE
+[ultra_mapper_node-5] [INFO] [1796464496.678122926] [ultra_mapper]: Position committed: curr_pos=(25,4) direction=RIGHT
+[ultra_mapper_node-5] [INFO] [1796464496.678176498] [ultra_mapper]: Moved forward one block. Total blocks moved: 20
+[ultra_mapper_node-5] [INFO] [1796464496.678205912] [ultra_mapper]: updateMapSegment: prev_pos=(24,4) curr_pos=(25,4) hit_wall=0 State=FIND_SPACE
+[ultra_mapper_node-5] [INFO] [1796464497.078171973] [ultra_mapper]: startExploreUnknown: starting frontier exploration
+[ultra_mapper_node-5] [INFO] [1796464497.128002822] [ultra_mapper]: FSM TRANSITION: FIND_SPACE -> EXPLORE_UNKNOWN
+[ultra_mapper_node-5] [INFO] [1796464498.078111639] [ultra_mapper]: closeOpenWalls: sealed 0 unknown cells adjacent to free space
+[ultra_mapper_node-5] [INFO] [1796464498.078257250] [ultra_mapper]: Saved map_output.txt
+[ultra_mapper_node-5] [INFO] [1796464498.078276868] [ultra_mapper]: Mapping STOPPED and map saved
+[INFO] [gzclient-2]: process has finished cleanly [pid 5188]
+^C[WARNING] [launch]: user interrupted with ctrl-c (SIGINT)
+[python3-6] ╔════════════════════════════════════════════════╗
+[python3-6] ║  Ultra Nav Dashboard                          ║
+[python3-6] ║  http://localhost:8081                     ║
+[python3-6] ║  Data dir: /media/v/Data/ros2_ws                ║
+[python3-6] ╚════════════════════════════════════════════════╝
+[python3-6] 
+[python3-6] Shutting down server...
+[ultra_mapper_node-5] [INFO] [1796464513.716838270] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[robot_state_publisher-3] [INFO] [1796464513.716913533] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [python3-6]: process has finished cleanly [pid 5196]
+[INFO] [robot_state_publisher-3]: process has finished cleanly [pid 5190]
+[INFO] [ultra_mapper_node-5]: process has finished cleanly [pid 5194]
+[INFO] [gzserver-1]: process has finished cleanly [pid 5186]

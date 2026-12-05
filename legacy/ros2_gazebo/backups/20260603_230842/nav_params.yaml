@@ -1,0 +1,68 @@
+ultra_nav_node:
+  ros__parameters:
+
+    # ── Motion control ─────────────────────────────────────────────────────────
+    speed: 0.50                    # m/s - slower for navigation precision
+    min_safe_dist: 0.25            # front obstacle threshold (m)
+    min_safe_dist_side: 0.1        # side obstacle threshold (m)
+    min_safe_dist_front: 0.25      # front-left/right threshold (m)
+    # ── Block distance (encoder-based, RTF-independent) ─────────────────────────
+    oneblock_dist_m: 0.30          # metres per cardinal block (diagonal = straight * sqrt(2))
+    overshoot_tolerance: 0.15      # fraction: if enc_dist >= (1-tol)*required at arrival, round up
+    overshoot_ignore_ratio: 0.05   # if overshoot < this fraction of oneblock_dist_m, discard it (reduces oscillation)
+
+    # ── IMU / heading ──────────────────────────────────────────────────────────
+    yaw_tolerance: 0.01            # radians - heading dead-band for turn completion
+    imu_log_delta: 0.02            # log IMU only when yaw changes > this (rad)
+
+    # ── Heading hold (forward motion correction) ───────────────────────────────
+    # heading_correction_kp / heading_max_correction are no longer used for
+    # inline correction during forward drive (removed — caused arcing on
+    # skid-steer, same reason it was removed from the mapper).
+    # Retained in config for reference / future use.
+    heading_correction_kp: 1.2
+    heading_max_correction: 0.08
+
+    # ── IMU proportional turn (3-zone: P-control → creep → stop) ──────────────
+    use_proportional_turn: true
+    turn_kp: 1.2                   # angular gain during spot turns (rad/s per rad error)
+    turn_max_vel: 1.0              # max angular velocity during turns (rad/s)
+    turn_min_vel: 0.10             # min angular velocity (legacy — not used in 3-zone controller)
+    turn_creep_zone: 0.015         # |error| threshold to switch from fast to creep speed (rad, ~0.86°)
+                                   # Tightened from 0.05: re-acquisition errors of 0.6-1.0° were inside
+                                   # the old creep zone (slow 0.05 rad/s), taking 10-14 ticks. Now they
+                                   # use P-control (up to 1.0 rad/s) and converge in 2-3 ticks.
+    turn_creep_vel: 0.10           # angular velocity in creep zone (rad/s)
+    turn_stable_ticks: 3           # consecutive ticks within yaw_tolerance before turn declared done
+
+    # ── Obstacle confirmation ──────────────────────────────────────────────────
+    obstacle_confirm_ticks: 3      # ticks before declaring obstacle confirmed
+    scan_wait_ticks: 7             # wait after turn for sensor stabilization
+
+    # ── Coasting (motor momentum after stop command) ────────────────────────
+    # forward_brake_margin_m: fire block commit this many metres early to
+    #   absorb motor coast in the forward direction. Same semantics as mapper.
+    #   Simulation (Gazebo diff_drive at 0.5m/s): ~0.010m
+    #   Real robot: measure empirically (typically 0.02-0.08m)
+    # reverse_brake_margin_m: stop reverse this many metres early.
+    # turn_timeout_ticks: TURNING state aborts to OBSTACLE_DETECTED if it takes
+    #   longer than this many ticks (prevents infinite spin when car is jammed).
+    #   At 20Hz timer: 200 ticks = 10 seconds, 300 = 15 seconds.
+    forward_brake_margin_m: 0.0  # metres: fire forward block commit early to absorb coast
+    reverse_brake_margin_m: 0.015  # metres: stop reverse early to absorb coast
+    turn_timeout_ticks: 200        # abort turn after this many ticks (~10 sec at 20Hz)
+
+    # ── Noise tolerance (real-world vs map alignment) ──────────────────────────
+    noise_tolerance_blocks: 2      # allow ±N block map discrepancy before fail
+
+    # ── Pathfinding / Dijkstra ─────────────────────────────────────────────────
+    turn_penalty: 3.0              # extra cost per direction change in path search
+
+    # ── Status/command polling ─────────────────────────────────────────────────
+    status_write_ticks: 4          # write JSON status every N timer ticks
+    cmd_read_ticks: 4              # read JSON command every N timer ticks
+
+    # ── File paths ─────────────────────────────────────────────────────────────
+    map_file: "/home/v/ros2_ws/map_output.txt"
+    status_file: "/home/v/ros2_ws/nav_status.json"
+    command_file: "/home/v/ros2_ws/nav_command.json"

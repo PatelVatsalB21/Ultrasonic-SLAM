@@ -1,0 +1,233 @@
+<?xml version="1.0" ?>
+<sdf version="1.6">
+  <world name="s_shape_curved_world">
+    <include><uri>model://ground_plane</uri></include>
+    <include><uri>model://sun</uri></include>
+    <scene>
+      <shadows>false</shadows>
+      <grid>false</grid>
+      <origin_visual>false</origin_visual>
+    </scene>
+    <gui fullscreen="false">
+      <camera name="top_view">
+        <pose>0 0 10 0 1.57 0</pose>
+      </camera>
+    </gui>
+    <model name="top_outer_0"><static>true</static><pose>0.261 0.017 0.5 0 0 0.131</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_outer_1"><static>true</static><pose>0.765 0.152 0.5 0 0 0.393</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_outer_2"><static>true</static><pose>1.218 0.413 0.5 0 0 0.654</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_outer_3"><static>true</static><pose>1.587 0.782 0.5 0 0 0.916</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_outer_4"><static>true</static><pose>1.848 1.235 0.5 0 0 1.178</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_outer_5"><static>true</static><pose>1.983 1.739 0.5 0 0 1.440</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_outer_6"><static>true</static><pose>1.983 2.261 0.5 0 0 1.702</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_outer_7"><static>true</static><pose>1.848 2.765 0.5 0 0 1.963</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_outer_8"><static>true</static><pose>1.587 3.218 0.5 0 0 2.225</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_outer_9"><static>true</static><pose>1.218 3.587 0.5 0 0 2.487</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_outer_10"><static>true</static><pose>0.765 3.848 0.5 0 0 2.749</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_outer_11"><static>true</static><pose>0.261 3.983 0.5 0 0 3.011</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_outer_12"><static>true</static><pose>-0.261 3.983 0.5 0 0 3.272</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_outer_13"><static>true</static><pose>-0.765 3.848 0.5 0 0 3.534</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_outer_14"><static>true</static><pose>-1.218 3.587 0.5 0 0 3.796</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_outer_15"><static>true</static><pose>-1.587 3.218 0.5 0 0 4.058</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_outer_16"><static>true</static><pose>-1.848 2.765 0.5 0 0 4.320</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_outer_17"><static>true</static><pose>-1.983 2.261 0.5 0 0 4.581</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_outer_18"><static>true</static><pose>-1.983 1.739 0.5 0 0 4.843</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_outer_19"><static>true</static><pose>-1.848 1.235 0.5 0 0 5.105</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_outer_20"><static>true</static><pose>-1.587 0.782 0.5 0 0 5.367</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_outer_21"><static>true</static><pose>-1.218 0.413 0.5 0 0 5.629</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_outer_22"><static>true</static><pose>-0.765 0.152 0.5 0 0 5.890</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_outer_23"><static>true</static><pose>-0.261 0.017 0.5 0 0 6.152</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_inner_0"><static>true</static><pose>0.065 1.504 0.5 0 0 0.131</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_inner_1"><static>true</static><pose>0.191 1.538 0.5 0 0 0.393</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_inner_2"><static>true</static><pose>0.304 1.603 0.5 0 0 0.654</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_inner_3"><static>true</static><pose>0.397 1.696 0.5 0 0 0.916</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_inner_4"><static>true</static><pose>0.462 1.809 0.5 0 0 1.178</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_inner_5"><static>true</static><pose>0.496 1.935 0.5 0 0 1.440</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_inner_6"><static>true</static><pose>0.496 2.065 0.5 0 0 1.702</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_inner_7"><static>true</static><pose>0.462 2.191 0.5 0 0 1.963</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_inner_8"><static>true</static><pose>0.397 2.304 0.5 0 0 2.225</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_inner_9"><static>true</static><pose>0.304 2.397 0.5 0 0 2.487</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_inner_10"><static>true</static><pose>0.191 2.462 0.5 0 0 2.749</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+    <model name="top_inner_11"><static>true</static><pose>0.065 2.496 0.5 0 0 3.011</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_0"><static>true</static><pose>-0.261 -0.017 0.5 0 0 3.272</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_1"><static>true</static><pose>-0.765 -0.152 0.5 0 0 3.534</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_2"><static>true</static><pose>-1.218 -0.413 0.5 0 0 3.796</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_3"><static>true</static><pose>-1.587 -0.782 0.5 0 0 4.058</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_4"><static>true</static><pose>-1.848 -1.235 0.5 0 0 4.320</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_5"><static>true</static><pose>-1.983 -1.739 0.5 0 0 4.581</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_6"><static>true</static><pose>-1.983 -2.261 0.5 0 0 4.843</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_7"><static>true</static><pose>-1.848 -2.765 0.5 0 0 5.105</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_8"><static>true</static><pose>-1.587 -3.218 0.5 0 0 5.367</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_9"><static>true</static><pose>-1.218 -3.587 0.5 0 0 5.629</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_10"><static>true</static><pose>-0.765 -3.848 0.5 0 0 5.890</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_11"><static>true</static><pose>-0.261 -3.983 0.5 0 0 6.152</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_12"><static>true</static><pose>0.261 -3.983 0.5 0 0 6.414</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_13"><static>true</static><pose>0.765 -3.848 0.5 0 0 6.676</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_14"><static>true</static><pose>1.218 -3.587 0.5 0 0 6.938</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_15"><static>true</static><pose>1.587 -3.218 0.5 0 0 7.199</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_16"><static>true</static><pose>1.848 -2.765 0.5 0 0 7.461</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_17"><static>true</static><pose>1.983 -2.261 0.5 0 0 7.723</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_18"><static>true</static><pose>1.983 -1.739 0.5 0 0 7.985</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_19"><static>true</static><pose>1.848 -1.235 0.5 0 0 8.247</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_20"><static>true</static><pose>1.587 -0.782 0.5 0 0 8.508</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_21"><static>true</static><pose>1.218 -0.413 0.5 0 0 8.770</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_22"><static>true</static><pose>0.765 -0.152 0.5 0 0 9.032</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_outer_23"><static>true</static><pose>0.261 -0.017 0.5 0 0 9.294</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_inner_0"><static>true</static><pose>-0.065 -1.504 0.5 0 0 3.272</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_inner_1"><static>true</static><pose>-0.191 -1.538 0.5 0 0 3.534</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_inner_2"><static>true</static><pose>-0.304 -1.603 0.5 0 0 3.796</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_inner_3"><static>true</static><pose>-0.397 -1.696 0.5 0 0 4.058</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_inner_4"><static>true</static><pose>-0.462 -1.809 0.5 0 0 4.320</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_inner_5"><static>true</static><pose>-0.496 -1.935 0.5 0 0 4.581</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_inner_6"><static>true</static><pose>-0.496 -2.065 0.5 0 0 4.843</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_inner_7"><static>true</static><pose>-0.462 -2.191 0.5 0 0 5.105</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_inner_8"><static>true</static><pose>-0.397 -2.304 0.5 0 0 5.367</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_inner_9"><static>true</static><pose>-0.304 -2.397 0.5 0 0 5.629</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_inner_10"><static>true</static><pose>-0.191 -2.462 0.5 0 0 5.890</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+    <model name="bot_inner_11"><static>true</static><pose>-0.065 -2.496 0.5 0 0 6.152</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.181 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.181 0.200 1</size></box></geometry></visual></link></model>
+  </world>
+</sdf>
