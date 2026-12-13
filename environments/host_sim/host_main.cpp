@@ -19,7 +19,7 @@
 #include "ultra_sensor.h"
 #include "ultra_types.h"
 
-#include "../host_sim/world_sim.h" /* host-only test world (ray-cast HAL + kinematics) */
+#include "world_sim.h" /* host-only test world (ray-cast HAL + kinematics) */
 
 #include <algorithm>
 #include <cmath>
@@ -706,7 +706,7 @@ static void navFillCfg(ultra_config_t &cfg, uint16_t map_size) {
   cfg.overshoot_ignore_ratio = 0.05;
   cfg.pose_anchored_blocks = true;
   cfg.pose_gate_enc_safety = 1.0;
-  cfg.reaim_yaw_threshold = 0.05;
+  cfg.reaim_yaw_threshold = 0.087;
   cfg.reaim_lookahead_cells = 3;
   cfg.nav_inflate_cost = 4.0;
   cfg.nav_inflate_no_diag = true;
@@ -821,6 +821,63 @@ static void testNavP2P() {
   CHECK(std::max(dx, dy) <= (int)cfg.noise_tolerance_blocks); /* reached (within tolerance) */
   CHECK(nav.takeEvent() == 1); /* one-shot "arrived" event latched for the UI */
   std::printf("        ticks=%d final=(%d,%d) target=(4,3)\n", t, nav.cx(), nav.cy());
+}
+
+/* ── Cooperative Pause: requestPause -> safe breakpoint -> PAUSED -> resume ── */
+static void testNavCooperativePause() {
+  std::printf("[nav_pause] requestPause -> halts at block boundary (PAUSED) -> resume\n");
+  ultra_config_t cfg{};
+  navFillCfg(cfg, 24);
+  static uint8_t gbuf[UltraGrid::bytesFor(24, 24)];
+  static uint8_t sbuf[UltraNavCore::navScratchBytes(24)];
+  UltraNavCore nav;
+  CHECK(nav.begin(cfg, gbuf, sizeof(gbuf)));
+  CHECK(nav.bindNavScratch(sbuf, sizeof(sbuf)));
+
+  harness::SimWorld w;
+  navRectWorld(w, 9, 7, 1, 1, 1.5, 1.5, 0.30);
+  navWarmup(nav, w, 3);
+
+  const char *map = "#########\n#.......#\n#.......#\n#.......#\n#.......#\n#.......#\n#########\n";
+  CHECK(nav.loadMapAscii(map));
+  CHECK(nav.setPosition(1, 1, 0.0));
+  CHECK(nav.setTarget(5, 1));
+
+  bool requested = false;
+  bool verified_paused = false;
+  int paused_ticks = 0;
+  int t = 0;
+  const int kMaxT = 12000;
+  for (; t < kMaxT; ++t) {
+    if (nav.state() == NavState::IDLE && !nav.active()) break;
+    double us[US_COUNT];
+    for (int s = 0; s < US_COUNT; ++s) us[s] = w.range(harness::mountAngle((ultra_sensor_id_t)s));
+    
+    if (t > 20 && !requested && nav.state() == NavState::MOVING) {
+      nav.requestPause();
+      requested = true;
+    }
+
+    DriveCmd c = nav.step(us, w.yaw, w.odom_m);
+    
+    if (nav.isPaused()) {
+      verified_paused = true;
+      CHECK(c.lin == 0.0 && c.ang == 0.0);
+      paused_ticks++;
+      if (paused_ticks >= 10) {
+        nav.resume();
+        CHECK(!nav.isPaused());
+      }
+    } else {
+      w.step(c.lin, c.ang);
+    }
+    if (nav.state() == NavState::IDLE) break;
+  }
+  CHECK(verified_paused);
+  const int dx = std::abs(nav.cx() - 5), dy = std::abs(nav.cy() - 1);
+  CHECK(std::max(dx, dy) <= (int)cfg.noise_tolerance_blocks);
+  std::printf("        pause verified (paused_ticks=%d), final=(%d,%d) target=(5,1)\n",
+              paused_ticks, nav.cx(), nav.cy());
 }
 
 /* ── Brick 14: full-coverage lawn-mower scan ──────────────────────────────────── */
@@ -1264,6 +1321,7 @@ int main(void) {
   testReEntry();
   testNavDijkstra();
   testNavP2P();
+  testNavCooperativePause();
   testNavFullScan();
   testNavObstacle();
   testNavMapHandoff();

@@ -238,12 +238,9 @@ public:
         this->get_parameter("nav_slip_ff_max_corr_cells").as_double();
 
     // ── File paths ────────────────────────────────────────────────────────
-    this->declare_parameter(
-        "map_file", std::string("/media/v/Data/ros2_ws/map_output.txt"));
-    this->declare_parameter(
-        "status_file", std::string("/media/v/Data/ros2_ws/nav_status.json"));
-    this->declare_parameter(
-        "command_file", std::string("/media/v/Data/ros2_ws/nav_command.json"));
+    this->declare_parameter("map_file", std::string("map_output.txt"));
+    this->declare_parameter("status_file", std::string("nav_status.json"));
+    this->declare_parameter("command_file", std::string("nav_command.json"));
 
     map_file_ = this->get_parameter("map_file").as_string();
     status_file_ = this->get_parameter("status_file").as_string();
@@ -396,7 +393,12 @@ public:
     log_event("UltraNav node initialized.");
   }
 
-  ~UltraNav() { log_event("UltraNav shutting down."); }
+  ~UltraNav() {
+    log_event("UltraNav shutting down.");
+    if (debug_log_.is_open()) {
+      debug_log_.close();
+    }
+  }
 
 private:
   // ============================================================
@@ -414,20 +416,21 @@ private:
   }
 
   void log_event(const std::string &line) {
-    std::ofstream f("ultra_nav_debug.log", std::ios::app);
-    if (!f.is_open()) {
-      static bool warned = false;
-      if (!warned) {
-        RCLCPP_ERROR(
-            this->get_logger(),
-            "CRITICAL: Could not open ultra_nav_debug.log for writing!");
-        warned = true;
+    if (!debug_log_.is_open()) {
+      debug_log_.open("ultra_nav_debug.log", std::ios::app);
+      if (!debug_log_.is_open()) {
+        static bool warned = false;
+        if (!warned) {
+          RCLCPP_ERROR(
+              this->get_logger(),
+              "CRITICAL: Could not open ultra_nav_debug.log for writing!");
+          warned = true;
+        }
+        return;
       }
-      return;
     }
-    f << now_str() << " | " << line << "\n";
-    f.flush();
-    f.close();
+    debug_log_ << now_str() << " | " << line << "\n";
+    debug_log_.flush();
   }
 
   void logMapState() {
@@ -459,6 +462,7 @@ private:
   // ============================================================
   double medianRange(const sensor_msgs::msg::LaserScan &scan) {
     std::vector<double> vals;
+    vals.reserve(scan.ranges.size());
     int close_count = 0;
     for (float r : scan.ranges) {
       if (!std::isfinite(r))
@@ -470,8 +474,9 @@ private:
       }
     }
     if (!vals.empty()) {
-      std::sort(vals.begin(), vals.end());
-      return vals[vals.size() / 2];
+      size_t mid = vals.size() / 2;
+      std::nth_element(vals.begin(), vals.begin() + mid, vals.end());
+      return vals[mid];
     }
     if (close_count > 0) {
       return 0.01; // sensor clipping into wall
@@ -945,20 +950,17 @@ private:
     const bool inflate_cost = (nav_mode_ != "full_scan");
 
     // State: (x, y, dir) — 8 directions + arrival from any
-    // dist[y][x][d] = best cost to reach (x,y) having arrived from direction d
+    // 1D flat buffers to eliminate thousands of 3D nested vector heap allocations
     const int DIRS = NAV_NUM_DIRS;
     const double INF = 1e18;
-    std::vector<std::vector<std::vector<double>>> dist(
-        map_rows_, std::vector<std::vector<double>>(
-                       map_cols_, std::vector<double>(DIRS, INF)));
+    auto d_idx = [=](int y, int x, int d) { return (y * map_cols_ + x) * DIRS + d; };
+    std::vector<double> dist(map_rows_ * map_cols_ * DIRS, INF);
 
     // Parent tracking: parent[y][x][d] = {px, py, pd}
     struct Parent {
       int x, y, d;
     };
-    std::vector<std::vector<std::vector<Parent>>> parent(
-        map_rows_, std::vector<std::vector<Parent>>(
-                       map_cols_, std::vector<Parent>(DIRS, {-1, -1, -1})));
+    std::vector<Parent> parent(map_rows_ * map_cols_ * DIRS, {-1, -1, -1});
 
     std::priority_queue<DijkState, std::vector<DijkState>,
                         std::greater<DijkState>>
@@ -985,9 +987,10 @@ private:
       double move_cost = (NAV_DX[d] != 0 && NAV_DY[d] != 0) ? 1.414 : 1.0;
       if (inflate_cost && isWallAdjacent(nx, ny))
         move_cost += nav_inflate_cost_; // prefer wall-clear routes (p2p only)
-      if (move_cost < dist[ny][nx][d]) {
-        dist[ny][nx][d] = move_cost;
-        parent[ny][nx][d] = {start.x, start.y, d}; // came from start
+      int next_i = d_idx(ny, nx, d);
+      if (move_cost < dist[next_i]) {
+        dist[next_i] = move_cost;
+        parent[next_i] = {start.x, start.y, d}; // came from start
         pq.push({nx, ny, d, move_cost});
       }
     }
@@ -1002,7 +1005,7 @@ private:
         break;
       }
 
-      if (cur.cost > dist[cur.y][cur.x][cur.dir])
+      if (cur.cost > dist[d_idx(cur.y, cur.x, cur.dir)])
         continue;
 
       for (int d = 0; d < DIRS; d++) {
@@ -1029,9 +1032,10 @@ private:
         double turn_cost = (d != cur.dir) ? turn_penalty_ : 0.0;
         double new_cost = cur.cost + move_cost + turn_cost;
 
-        if (new_cost < dist[ny][nx][d]) {
-          dist[ny][nx][d] = new_cost;
-          parent[ny][nx][d] = {cur.x, cur.y, cur.dir};
+        int next_i = d_idx(ny, nx, d);
+        if (new_cost < dist[next_i]) {
+          dist[next_i] = new_cost;
+          parent[next_i] = {cur.x, cur.y, cur.dir};
           pq.push({nx, ny, d, new_cost});
         }
       }
@@ -1045,7 +1049,7 @@ private:
     int cx = goal.x, cy = goal.y, cd = found_dir;
     while (!(cx == start.x && cy == start.y)) {
       path.push_back({cx, cy});
-      Parent p = parent[cy][cx][cd];
+      Parent p = parent[d_idx(cy, cx, cd)];
       if (p.x < 0)
         return {}; // shouldn't happen
       cx = p.x;
@@ -2894,7 +2898,12 @@ private:
     if (!f.is_open())
       return;
 
+    auto now_sec = std::chrono::duration_cast<std::chrono::seconds>(
+                       std::chrono::system_clock::now().time_since_epoch())
+                       .count();
+
     f << "{\n";
+    f << "  \"timestamp\": " << now_sec << ",\n";
     f << "  \"state\": \"" << stateToString(state_) << "\",\n";
     f << "  \"mode\": \"" << nav_mode_ << "\",\n";
     f << "  \"position_set\": " << (position_set_ ? "true" : "false") << ",\n";
@@ -3159,18 +3168,15 @@ private:
 
       if (backward_dist >= stop_at) {
         moveRobot(0.0, 0.0);
-        // Ensure one final brake command takes effect before proceeding
-        if (backward_dist > stop_at + 0.005) {
-          reverse_active_ = false;
-          log_event(
-              "[REVERSE] Complete: backward_dist=" +
-              std::to_string(backward_dist) +
-              "m  target=" + std::to_string(reverse_dist_m_) +
-              "m  front_start=" + std::to_string(reverse_front_dist_start_) +
-              "m  front_now=" + std::to_string(front_dist_) + "  front_delta=" +
-              std::to_string(front_dist_ - reverse_front_dist_start_) + "m");
-          resetEncBlock(); // Snap reference at the exact completion point
-        }
+        reverse_active_ = false;
+        log_event(
+            "[REVERSE] Complete: backward_dist=" +
+            std::to_string(backward_dist) +
+            "m  target=" + std::to_string(reverse_dist_m_) +
+            "m  front_start=" + std::to_string(reverse_front_dist_start_) +
+            "m  front_now=" + std::to_string(front_dist_) + "  front_delta=" +
+            std::to_string(front_dist_ - reverse_front_dist_start_) + "m");
+        resetEncBlock(); // Snap reference at the exact completion point
       } else {
         moveRobot(-speed_, 0.0); // Drive backward straight
       }
@@ -3464,4 +3470,7 @@ private:
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
 
   rclcpp::TimerBase::SharedPtr timer_;
+
+  // Persistent debug log stream
+  std::ofstream debug_log_;
 }; // class UltraNav

@@ -77,7 +77,7 @@ ultra_mapper:
     turn_stable_ticks: 5             # consecutive ticks within yaw_tolerance before a turn is declared done (was code-default-only; now tunable)
 
     # ── State-machine timing / mapping ──────────────────────────────────────────
-    initial_mapsize: 10              # initial grid side length (cells)
+    initial_mapsize: 30              # initial grid side length (cells, 30x30 = ~9x9m, avoids startup expansion churn)
     smart_map_expand: False           # true: grow map by map_grow_factor; false: original 2x scheme
     map_grow_factor: 1.25            # +25% size per expansion (min 1.05) if smart_map_expand=true
     wait_scan_ticks: 7               # ticks to wait after 180° IMU turn for sensor data

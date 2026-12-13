@@ -1,0 +1,149 @@
+<?xml version="1.0" ?>
+<sdf version="1.6">
+  <world name="c_shape_curved_world">
+    <include><uri>model://ground_plane</uri></include>
+    <include><uri>model://sun</uri></include>
+    <scene>
+      <shadows>false</shadows>
+      <grid>false</grid>
+      <origin_visual>false</origin_visual>
+    </scene>
+    <gui fullscreen="false">
+      <camera name="top_view">
+        <pose>0 0 10 0 1.57 0</pose>
+      </camera>
+    </gui>
+    <model name="wall_outer_0"><static>true</static><pose>2.538 3.092 0.5 0 0 2.454</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_outer_1"><static>true</static><pose>1.886 3.528 0.5 0 0 2.651</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_outer_2"><static>true</static><pose>1.161 3.828 0.5 0 0 2.847</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_outer_3"><static>true</static><pose>0.392 3.981 0.5 0 0 3.043</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_outer_4"><static>true</static><pose>-0.392 3.981 0.5 0 0 3.240</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_outer_5"><static>true</static><pose>-1.161 3.828 0.5 0 0 3.436</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_outer_6"><static>true</static><pose>-1.886 3.528 0.5 0 0 3.632</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_outer_7"><static>true</static><pose>-2.538 3.092 0.5 0 0 3.829</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_outer_8"><static>true</static><pose>-3.092 2.538 0.5 0 0 4.025</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_outer_9"><static>true</static><pose>-3.528 1.886 0.5 0 0 4.222</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_outer_10"><static>true</static><pose>-3.828 1.161 0.5 0 0 4.418</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_outer_11"><static>true</static><pose>-3.981 0.392 0.5 0 0 4.614</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_outer_12"><static>true</static><pose>-3.981 -0.392 0.5 0 0 4.811</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_outer_13"><static>true</static><pose>-3.828 -1.161 0.5 0 0 5.007</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_outer_14"><static>true</static><pose>-3.528 -1.886 0.5 0 0 5.203</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_outer_15"><static>true</static><pose>-3.092 -2.538 0.5 0 0 5.400</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_outer_16"><static>true</static><pose>-2.538 -3.092 0.5 0 0 5.596</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_outer_17"><static>true</static><pose>-1.886 -3.528 0.5 0 0 5.792</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_outer_18"><static>true</static><pose>-1.161 -3.828 0.5 0 0 5.989</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_outer_19"><static>true</static><pose>-0.392 -3.981 0.5 0 0 6.185</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_outer_20"><static>true</static><pose>0.392 -3.981 0.5 0 0 6.381</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_outer_21"><static>true</static><pose>1.161 -3.828 0.5 0 0 6.578</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_outer_22"><static>true</static><pose>1.886 -3.528 0.5 0 0 6.774</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_outer_23"><static>true</static><pose>2.538 -3.092 0.5 0 0 6.970</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.834 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.834 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_inner_0"><static>true</static><pose>1.218 1.587 0.5 0 0 2.487</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_inner_1"><static>true</static><pose>0.765 1.848 0.5 0 0 2.749</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_inner_2"><static>true</static><pose>0.261 1.983 0.5 0 0 3.011</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_inner_3"><static>true</static><pose>-0.261 1.983 0.5 0 0 3.272</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_inner_4"><static>true</static><pose>-0.765 1.848 0.5 0 0 3.534</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_inner_5"><static>true</static><pose>-1.218 1.587 0.5 0 0 3.796</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_inner_6"><static>true</static><pose>-1.587 1.218 0.5 0 0 4.058</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_inner_7"><static>true</static><pose>-1.848 0.765 0.5 0 0 4.320</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_inner_8"><static>true</static><pose>-1.983 0.261 0.5 0 0 4.581</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_inner_9"><static>true</static><pose>-1.983 -0.261 0.5 0 0 4.843</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_inner_10"><static>true</static><pose>-1.848 -0.765 0.5 0 0 5.105</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_inner_11"><static>true</static><pose>-1.587 -1.218 0.5 0 0 5.367</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_inner_12"><static>true</static><pose>-1.218 -1.587 0.5 0 0 5.629</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_inner_13"><static>true</static><pose>-0.765 -1.848 0.5 0 0 5.890</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_inner_14"><static>true</static><pose>-0.261 -1.983 0.5 0 0 6.152</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_inner_15"><static>true</static><pose>0.261 -1.983 0.5 0 0 6.414</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_inner_16"><static>true</static><pose>0.765 -1.848 0.5 0 0 6.676</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="wall_inner_17"><static>true</static><pose>1.218 -1.587 0.5 0 0 6.938</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.572 0.200 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.572 0.200 1</size></box></geometry></visual></link></model>
+    <model name="cap1"><static>true</static><pose>2.121 2.121 0.5 0 0 0.785</pose>
+      <link name="l"><collision name="c"><geometry><box><size>2.000 0.2 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>2.000 0.2 1</size></box></geometry></visual></link></model>
+    <model name="cap2"><static>true</static><pose>2.121 -2.121 0.5 0 0 5.498</pose>
+      <link name="l"><collision name="c"><geometry><box><size>2.000 0.2 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>2.000 0.2 1</size></box></geometry></visual></link></model>
+  </world>
+</sdf>

@@ -76,8 +76,9 @@ const CONFIG_GROUPS = [
   { id:'motion', label:'Motion / Heading', icon:'⚙', fields:[
     { k:'speed_mps',               unit:'m/s', calib:false, tip:'Normal forward drive speed.' },
     { k:'turn_kp',                 unit:'',    calib:false, tip:'Turn P-gain.' },
+    { k:'heading_ki',              unit:'',    calib:true,  tip:'Straight-drive heading I-gain (cancels steady-state left/right pull).' },
     { k:'turn_max_vel',            unit:'r/s', calib:false, tip:'Maximum turn angular velocity.' },
-    { k:'turn_creep_zone',         unit:'rad', calib:false, tip:'Angular error below which creep mode activates (e.g. 0.26 rad = 15°).' },
+    { k:'turn_creep_zone',         unit:'rad', calib:false, tip:'Angular error below which creep mode activates (e.g. 0.75 rad = 43°).' },
     { k:'turn_creep_vel',          unit:'r/s', calib:false, tip:'Creep angular velocity near target heading.' },
     { k:'turn_stable_ticks',       unit:'tk',  calib:false, tip:'Consecutive ticks within yaw_tolerance before turn declared done.' },
     { k:'yaw_tolerance',           unit:'rad', calib:true,  tip:'Tight lattice gate for heading. Tune with Turn primitives (Stage 4).' },
@@ -86,7 +87,7 @@ const CONFIG_GROUPS = [
     { k:'use_proportional_turn',   unit:'',    calib:false, bool:true, tip:'Use P-controller for turns instead of bang-bang.' },
     { k:'pose_anchored_blocks',    unit:'',    calib:false, bool:true, tip:'Anchor block boundaries to pose-estimated grid.' },
     { k:'realign_yaw_threshold_deg',unit:'°',  calib:false, tip:'Mapper: yaw drift threshold that triggers realignment.' },
-    { k:'reaim_yaw_threshold',     unit:'rad', calib:false, tip:'Nav: heading error threshold before reaim.' },
+    { k:'reaim_yaw_threshold',     unit:'rad', calib:false, tip:'Nav: heading error threshold before reaim (0.087 rad = 5°).' },
     { k:'reaim_lookahead_cells',   unit:'c',   calib:false, tip:'Nav: look-ahead in cells for reaim target.' },
   ]},
   { id:'safety', label:'Safety / Margins', icon:'🛡', fields:[
@@ -115,6 +116,7 @@ const CONFIG_GROUPS = [
     { k:'motor_left_start_delay_ms', unit:'ms', calib:true, tip:'Hold left side at 0 PWM for this many ms on stop→run. Use to match stiff right motor breakaway.' },
     { k:'motor_right_start_delay_ms', unit:'ms', calib:true, tip:'Hold right side at 0 PWM for this many ms on stop→run.' },
     { k:'imu_gyro_bias_radps',     unit:'r/s',calib:true,  tip:'Gyro bias in rad/s. Measure stationary then enter here (Stage 6).' },
+    { k:'imu_gyro_scale',          unit:'×',  calib:true,  tip:'Gyro scale multiplier (actual_deg / gyro_deg). E.g. 0.98 if 180° turn stops at 176.4°.' },
   ]},
   { id:'motorcurves', label:'Per-Motor PWM Curves', icon:'⚙️', fields:[
     // Front-Left motor
@@ -440,7 +442,7 @@ const Cmd = {
   configApply(cfg)   { if (this._check(true)) WS.send({ type:'config_apply', config:cfg }); },
   configGet()        { WS.send({ type:'config_get' }); },
   chunkAck(seq)      { WS.send({ type:'chunk_ack', seq }); },
-  navSetStart(x,y)   { if (this._check(true)) WS.send({ type:'nav_set_start', x, y }); },
+  navSetStart(x,y,heading_deg=0) { if (this._check(true)) WS.send({ type:'nav_set_start', x, y, heading_deg }); },
   navSetTarget(x,y)  { if (this._check(true)) WS.send({ type:'nav_set_target', x, y }); },
   navCoverage(enable){ if (this._check(true)) WS.send({ type:'nav_coverage', enable }); },
   navStart()         { if (this._check(true)) WS.send({ type:'nav_start' }); },
@@ -1413,12 +1415,53 @@ const HybridMap = (() => {
    §I  TAB 3 — NAVIGATE
    ══════════════════════════════════════════════════════════════════════════ */
 const NavTab = (() => {
-  let _setStartMode  = false;
-  let _setTargetMode = false;
+  let _setStartMode    = false;
+  let _setTargetMode   = false;
   let _jogConfirmShown = false;
-  let _mapLoaded = false;
-  let _coverageMode = false;
+  let _mapLoaded       = false;
+  let _coverageMode    = false;
+  let _startCellSet    = false;  // true once nav_set_start sent at least once
+  let _isNavigating    = false;  // true while car is actively moving/planning
 
+  // ── Button visibility rules ────────────────────────────────────────────────
+  // Called any time state changes: map load, start set, target set, nav
+  // start/stop/arrive/block, or reconnect.  Replaces the rigid activateStep()
+  // model for enable/disable — step numbers remain as visual hints only.
+  function refreshNavButtons() {
+    const canOp = State.isController && !State.estopped && State.connected;
+
+    // Step 1 — Load Map: always available unless navigating
+    document.getElementById('btn-nav-use-current')?.toggleAttribute('disabled', !canOp || _isNavigating);
+    document.getElementById('btn-nav-upload')?.toggleAttribute('disabled', !canOp || _isNavigating);
+
+    // Step 2 — Set Start Cell: available after map loaded, not while navigating.
+    // Intentionally re-clickable on subsequent runs (car physically moved etc.)
+    document.getElementById('btn-nav-set-start')?.toggleAttribute('disabled', !canOp || !_mapLoaded || _isNavigating);
+
+    // Step 3 — target tap: handled implicitly via _setTargetMode + canvas click.
+    // Coverage toggle: available once start set, not while navigating.
+    document.getElementById('nav-coverage-toggle')?.toggleAttribute('disabled', !canOp || !_startCellSet || _isNavigating);
+
+    // Step 4 — Start: needs start + (target or coverage), not while already navigating.
+    const canStart = canOp && _startCellSet && !_isNavigating && (_coverageMode || !!State.navTargetCell);
+    document.getElementById('btn-nav-start')?.toggleAttribute('disabled', !canStart);
+
+    // Stop: only while navigating
+    document.getElementById('btn-nav-stop')?.toggleAttribute('disabled', !canOp || !_isNavigating);
+
+    // Visual step highlights — keep the step numbers meaningful but don't
+    // grey-out done steps (opacity is set by CSS .done, not pointer-events).
+    // During navigation all steps show dimmed via .navigating on the container.
+    const flow = document.getElementById('nav-flow-container');
+    if (flow) flow.classList.toggle('nav-active', _isNavigating);
+
+    // Show stats card once nav has been started at least once
+    if (_isNavigating) {
+      document.getElementById('nav-stats-card').style.display = 'block';
+    }
+  }
+
+  // Keep old activateStep for first-run visual guidance (step number badges)
   function activateStep(n) {
     [1,2,3,4].forEach(i => {
       const el = document.getElementById(`nav-step-${i}`);
@@ -1431,10 +1474,12 @@ const NavTab = (() => {
   function useCurrentMap() {
     Cmd.setMode('nav');
     _mapLoaded = true;
+    _startCellSet = false;   // fresh map — start position unknown
+    _isNavigating = false;
     activateStep(2);
-    document.getElementById('btn-nav-set-start').disabled = false;
     Toast.show('Loading current on-device map…', 'info');
     HTTP.fetchMapJson();
+    refreshNavButtons();
   }
 
   function triggerUpload() {
@@ -1458,9 +1503,11 @@ const NavTab = (() => {
         /* the /map/upload endpoint already loaded the map AND entered nav mode server-side,
          * so we must NOT also send set_mode('nav') — that would re-adopt the mapper's map. */
         _mapLoaded = true;
+        _startCellSet = false;   // fresh map — start position unknown
+        _isNavigating = false;
         activateStep(2);
-        document.getElementById('btn-nav-set-start').disabled = false;
         HTTP.fetchMapJson();
+        refreshNavButtons();
       } else { Toast.show('Upload rejected: ' + json.msg, 'error'); }
     } catch(e) { Toast.show('Upload failed (connection error).', 'error'); }
   }
@@ -1476,13 +1523,16 @@ const NavTab = (() => {
 
   function onStartCellSet(x, y) {
     _setStartMode = false;
+    _startCellSet = true;
     document.getElementById('btn-nav-set-start')?.classList.remove('active');
-    setEl('start-cell-val', `Start: (${x}, ${y})`);
-    Cmd.navSetStart(x, y);
+    const headingDeg = parseFloat(document.getElementById('nav-start-heading')?.value || '0') || 0;
+    setEl('start-cell-val', `Start: (${x}, ${y}) @ ${headingDeg}°`);
+    Cmd.navSetStart(x, y, headingDeg);
     activateStep(3);
-    // Enable target tap mode automatically
+    // Auto-enter target tap mode so user can immediately pick destination
     _setTargetMode = true;
-    Toast.show(`Start cell set to (${x}, ${y}). Now tap the target cell.`, 'success');
+    refreshNavButtons();
+    Toast.show(`Start cell set to (${x}, ${y}) @ ${headingDeg}°. Now tap the target cell.`, 'success');
   }
 
   function onTargetCellSet(x, y) {
@@ -1491,17 +1541,17 @@ const NavTab = (() => {
     setEl('target-cell-val', `Target: (${x}, ${y})`);
     Cmd.navSetTarget(x, y);
     activateStep(4);
-    document.getElementById('btn-nav-start').disabled = false;
+    refreshNavButtons();
     Toast.show(`Target set to (${x}, ${y}).`, 'success');
   }
 
   function clearTarget() {
     State.navTargetCell = null;
     setEl('target-cell-val', 'No target set');
-    document.getElementById('btn-nav-start').disabled = true;
     document.getElementById('nav-blocked-banner')?.classList.remove('visible');
     activateStep(3);
     _setTargetMode = true;
+    refreshNavButtons();
     GridRenderer.render();
   }
 
@@ -1510,51 +1560,56 @@ const NavTab = (() => {
     const ptSection = document.getElementById('nav-obj-pt');
     if (ptSection) ptSection.style.opacity = enabled ? '0.4' : '1';
     Cmd.navCoverage(enabled);
-    if (enabled) {
-      activateStep(4);
-      document.getElementById('btn-nav-start').disabled = false;
-    } else {
-      if (!State.navTargetCell) document.getElementById('btn-nav-start').disabled = true;
-    }
+    if (enabled) activateStep(4);
+    refreshNavButtons();
   }
 
   function startNav() {
     if (!State.isController) { Toast.show('View-only.', 'warn'); return; }
-    if (!State.navStartCell) { Toast.show('Set the start cell first.', 'warn'); return; }
+    if (!_startCellSet) { Toast.show('Set the start cell first.', 'warn'); return; }
     if (!_coverageMode && !State.navTargetCell) { Toast.show('Set a target cell first.', 'warn'); return; }
+    _isNavigating = true;
     Cmd.navStart();
-    document.getElementById('btn-nav-start').disabled = true;
-    document.getElementById('btn-nav-stop').disabled  = false;
     document.getElementById('nav-stats-card').style.display = 'block';
+    refreshNavButtons();
   }
 
   function stopNav() {
     Cmd.navStop();
-    document.getElementById('btn-nav-start').disabled = false;
-    document.getElementById('btn-nav-stop').disabled  = true;
+    _isNavigating = false;
+    // Keep existing target so user can restart without re-tapping
+    _setTargetMode = !!State.navTargetCell;
+    refreshNavButtons();
   }
 
   function onArrived(msg) {
-    Toast.show('🏁 Arrived at target!', 'success');
-    document.getElementById('btn-nav-stop').disabled  = true;
-    document.getElementById('btn-nav-start').disabled = false;
-    // Flash target cell amber
-    if (State.navTargetCell) {
-      // Brief flash animation — just re-render with arrived colour
-      setTimeout(GridRenderer.render, 200);
-    }
+    _isNavigating = false;
+    Toast.show('🏁 Arrived! Tap a new target cell or update start if car was moved.', 'success');
+    // Automatically enter target-tap mode so next destination is one tap away
+    _setTargetMode = true;
+    refreshNavButtons();
+    // Brief re-render to flash arrived colour on grid
+    if (State.navTargetCell) setTimeout(GridRenderer.render, 200);
   }
 
   function onBlocked(msg) {
+    _isNavigating = false;
     Toast.show('⛔ No path to target.', 'error');
     const banner = document.getElementById('nav-blocked-banner');
     if (banner) banner.classList.add('visible');
+    // Let user tap a new target right away
+    _setTargetMode = true;
+    refreshNavButtons();
   }
 
+  // Called on every status tick — also acts as a reconnect guard:
+  // if the firmware reports an active nav state but _isNavigating is false
+  // (e.g. page was refreshed mid-run), sync the flag and lock the UI.
   function updateStatusChips() {
     const stateEl = document.getElementById('navState');
+    const state = (State.carState || 'IDLE').toUpperCase();
+
     if (stateEl) {
-      const state = (State.carState || 'IDLE').toUpperCase();
       stateEl.textContent = state;
       if (state.includes('MOVING') || state.includes('TURNING')) stateEl.className = 'status-value state-navigating';
       else if (state === 'ARRIVED') stateEl.className = 'status-value state-arrived';
@@ -1562,6 +1617,15 @@ const NavTab = (() => {
       else if (state.includes('PLANNING') || state.includes('FULL_SCAN')) stateEl.className = 'status-value state-planning';
       else if (state.includes('AWAITING')) stateEl.className = 'status-value state-awaiting';
       else stateEl.className = 'status-value state-idle';
+    }
+
+    // Reconnect guard: sync _isNavigating from firmware state so buttons
+    // are correct even after a page refresh while the car is moving.
+    const NAV_STATES = ['MOVING','TURNING','PLANNING','CORNER_ALIGN','OBSTACLE_DETECTED','REPLANNING','FULL_SCAN_PLANNING'];
+    const firmwareNavigating = NAV_STATES.some(s => state.includes(s));
+    if (firmwareNavigating !== _isNavigating) {
+      _isNavigating = firmwareNavigating;
+      if (_mapLoaded) refreshNavButtons();   // only sync buttons if map is loaded
     }
 
     setEl('navMode', State.mode || '--');
@@ -1591,11 +1655,13 @@ const NavTab = (() => {
 
   // Expose state flags for GridRenderer click handler
   return {
-    get _setStartMode()  { return _setStartMode;  },
-    get _setTargetMode() { return _setTargetMode; },
+    get _setStartMode()    { return _setStartMode;    },
+    get _setTargetMode()   { return _setTargetMode;   },
+    get _isNavigating()    { return _isNavigating;    },
     useCurrentMap, triggerUpload, handleMapUpload,
     enterSetStartMode, onStartCellSet, onTargetCellSet, clearTarget,
     onCoverageToggle, startNav, stopNav, onArrived, onBlocked, updateStatusChips,
+    refreshNavButtons,
   };
 })();
 
@@ -1792,9 +1858,9 @@ const Shell = (() => {
     updateJogStates();
     // Map buttons
     document.getElementById('btn-map-start')?.toggleAttribute('disabled', !canOperate);
-    // Nav buttons
-    document.getElementById('btn-nav-start')?.toggleAttribute('disabled', !canOperate);
-    document.getElementById('btn-nav-set-start')?.toggleAttribute('disabled', !canOperate);
+    // Nav buttons — owned by NavTab.refreshNavButtons(); just trigger a refresh
+    // so connection/estop state is reflected correctly without duplicating logic.
+    NavTab.refreshNavButtons();
     // Config apply
     document.getElementById('btn-cfg-apply-all')?.toggleAttribute('disabled', !canOperate);
   }

@@ -1055,7 +1055,10 @@ a { color: var(--accent); }
   position: relative;
 }
 .flow-step.active { opacity: 1; border-color: var(--accent); }
-.flow-step.done { opacity: 0.7; border-color: var(--success); }
+/* Done steps stay bright — user can still click Set Start Cell or change target */
+.flow-step.done  { opacity: 0.85; border-color: var(--success); }
+/* While car is navigating, dim the whole setup panel (buttons are also disabled in JS) */
+#nav-flow-container.nav-active .flow-step { opacity: 0.4; pointer-events: none; }
 .flow-step-num {
   width: 24px; height: 24px;
   border-radius: 50%;

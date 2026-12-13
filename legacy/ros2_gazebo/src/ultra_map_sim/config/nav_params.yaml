@@ -108,6 +108,6 @@ ultra_nav:
     cmd_read_ticks: 4              # read JSON command every N timer ticks
 
     # ── File paths ─────────────────────────────────────────────────────────────
-    map_file: "/media/v/Data/ros2_ws/map_output.txt"
-    status_file: "/media/v/Data/ros2_ws/nav_status.json"
-    command_file: "/media/v/Data/ros2_ws/nav_command.json"
+    map_file: "map_output.txt"
+    status_file: "nav_status.json"
+    command_file: "nav_command.json"

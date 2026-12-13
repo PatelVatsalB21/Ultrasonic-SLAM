@@ -12,8 +12,12 @@ log/
 .claude/
 CLAUDE.md
 
-# Partial docs (excluded until filtered/cleaned)
-docs/
+# Internal AI / dev notes
+docs/internal/
+
+# Python cache
+__pycache__/
+*.pyc
 
 # Large simulation recordings & debug logs
 *.mkv

@@ -5,9 +5,17 @@
  *
  * Lifecycle:   ultra_config_default() -> tweak -> ultra_begin() -> ultra_update() each tick.
  * Non-blocking: ultra_update() runs ONE tick and returns fast (docs/09 §8).
+ *
+ * Instance model: This C API operates on a single global SLAM instance per process
+ * (ideal for single-robot MCU firmware and one-robot-per-process ROS 2 nodes).
  */
 #ifndef ULTRA_API_H
 #define ULTRA_API_H
+
+#define ULTRA_SLAM_VERSION_MAJOR 0
+#define ULTRA_SLAM_VERSION_MINOR 1
+#define ULTRA_SLAM_VERSION_PATCH 0
+#define ULTRA_SLAM_VERSION_STR   "0.1.0"
 
 #include "ultra_config.h"
 #include "ultra_hal.h"
@@ -64,22 +72,25 @@ void ultra_set_mode(ultra_mode_t mode);
 void ultra_estop(void);
 void ultra_clear_estop(void);
 
-/* ── Pause / resume (chassis servicing hook) ────────────────────────────────────────
- * Allows chassis firmware to momentarily freeze the FSM for hardware servicing without
- * triggering an e-stop or losing FSM state. While paused:
- *   - ultra_update() commands set_velocity(0,0) every tick and returns immediately.
- *   - FSM state, map, heading, and odometry are preserved intact.
- *   - ultra_resume() returns the FSM to exactly the state it was in before pause.
+/* ── Cooperative Pause / Resume (chassis servicing & multi-sensor hook) ─────────
+ * Allows chassis firmware or external consumers (multi-sensor payloads, gyro recalibration)
+ * to request the mapping or navigation FSM to safely park at the next atomic block or turn
+ * boundary.
  *
- * Intended use-cases (chassis decides when; API does not care why):
- *   - Gyro bias recalibration during a natural motion pause.
- *   - Any hardware settling that requires physical standstill.
+ * Workflow:
+ *   1. Consumer calls ultra_request_pause().
+ *   2. FSM finishes its current single block or in-place turn, commands {0,0}, and enters PAUSED.
+ *   3. Consumer detects ultra_is_paused() == true (or reads status.state == PAUSED).
+ *   4. Consumer performs its stationary task (gyro recal, camera snapshot, lidar sweep, etc.).
+ *   5. Consumer calls ultra_resume() to continue the mission with zero odometry loss.
  *
  * Pausing is NOT an e-stop: ultra_estop() overrides both. ultra_clear_estop() does NOT
  * automatically resume a paused session (both flags are independent). */
-void ultra_pause(void);
+void ultra_request_pause(void);
+void ultra_pause(void);  /* alias for ultra_request_pause */
 void ultra_resume(void);
 bool ultra_is_paused(void);
+bool ultra_is_pause_requested(void);
 
 /* Fill out the current status snapshot (returns false if not begun / out is NULL). */
 bool ultra_get_status(ultra_status_t *out);
@@ -113,17 +124,36 @@ bool ultra_hybrid_too_wide(void);
 /* Chunks flushed so far this session (diagnostics). */
 uint32_t ultra_hybrid_chunks(void);
 
+/* Hybrid EXPLORE_UNKNOWN external-planner hooks (browser/server plans frontier paths). */
+bool ultra_hybrid_explore_needs_plan(int32_t *out_gx, int32_t *out_gy,
+                                     int32_t *out_start_dir, float *out_front_m);
+bool ultra_hybrid_set_explore_path(const int32_t *gx_gy_pairs, int count);
+void ultra_hybrid_set_explore_done(void);
+
 /* ── Navigation (mode ULTRA_MODE_NAV; docs/03, docs/18) ─────────────────────────
  * Load a map, place the car, then set a point-to-point target OR start a full-coverage
  * scan. ultra_update() drives the nav FSM while mode == NAV. All return false if not
  * begun / bad args. */
 bool ultra_nav_load_map(const char *ascii);                 /* `?`/`.`/`#` rows */
 bool ultra_nav_use_current_map(void);                       /* adopt the mapper's built grid */
+/* Hybrid navigation: car holds only a (2*win_r+1)^2 local sliding window; browser holds
+ * the global (global_w x global_h) map and generates/replans waypoint trajectories. */
+bool ultra_nav_hybrid_begin(uint16_t global_w, uint16_t global_h, uint16_t win_r);
+bool ultra_nav_is_hybrid(void);
+bool ultra_nav_hybrid_needs_window(int32_t *out_cx, int32_t *out_cy, int32_t *out_r);
+void ultra_nav_hybrid_set_window(int32_t cx, int32_t cy, int32_t r, const uint8_t *cells);
+bool ultra_nav_hybrid_needs_plan(int32_t *out_mode, int32_t *out_cx, int32_t *out_cy,
+                                 int32_t *out_tx, int32_t *out_ty);
+bool ultra_nav_hybrid_set_path(const int32_t *xy_pairs, int count, int32_t tx, int32_t ty);
+void ultra_nav_hybrid_set_scan_done(void);
+void ultra_nav_hybrid_set_blocked(void);
+bool ultra_nav_hybrid_take_cell_update(int32_t *out_x, int32_t *out_y, uint8_t *out_val);
 bool ultra_nav_set_position(int32_t x, int32_t y, float map_yaw_rad);
 bool ultra_nav_target_valid(int32_t x, int32_t y);         /* legal p2p target? (read-only) */
 bool ultra_nav_set_target(int32_t x, int32_t y);            /* point-to-point   */
 bool ultra_nav_start_scan(void);                            /* full coverage    */
 bool ultra_nav_stop(void);                                  /* halt navigation  */
+float ultra_nav_map_yaw_rad(void);                          /* current yaw in map frame */
 int  ultra_nav_take_event(void);                            /* 0 none, 1 arrived, 2 blocked */
 /* Copy the current planned path into out_xy as (x,y) pairs (out_xy needs 2*max_pairs ints);
  * returns the number of cells written (0 if no active path). For the dashboard path overlay. */

@@ -13,9 +13,9 @@
  * Pulls in only the portable core headers — no Arduino, no ROS.
  */
 #include "ultra_api.h"
-#include "ultra_hybrid.h"
-#include "ultra_mapper_core.h"
-#include "ultra_nav_core.h"
+#include "detail/ultra_hybrid.h"
+#include "detail/ultra_mapper_core.h"
+#include "detail/ultra_nav_core.h"
 #include <cstdio>   /* snprintf — needed by the debug log helpers */
 #include <stdlib.h>
 #include <string.h>
@@ -30,14 +30,16 @@ ultra_config_t g_cfg{};
 ultra_mode_t g_mode = ULTRA_MODE_IDLE;
 bool g_begun = false;
 bool g_estopped = false;
-bool g_paused = false;   /* set by ultra_pause(); cleared by ultra_resume(); FSM freezes while true */
 
 /* HYBRID session state (docs/19) */
 bool g_hybrid_on = false;
 bool g_hybrid_done = false;
+bool g_hybrid_explore_flushed = false;
 uint16_t g_band_cols = 0;
 uint8_t *g_hybrid_grid_buf = nullptr; /* the band grid the mapper runs on in hybrid */
 uint8_t *g_hybrid_scratch = nullptr;  /* one evicted line (>= band_cols bytes)      */
+int32_t *g_hybrid_explore_xy = nullptr; /* external EXPLORE_UNKNOWN waypoint buffer */
+static constexpr int kHybridPathCap = 1024;
 
 /* ── Deferred allocation state ──────────────────────────────────────────────────────
  * Mapper and nav buffers are allocated on demand — not at boot — so the WiFi AP can
@@ -47,6 +49,7 @@ uint8_t *g_grid_buf        = nullptr; /* mapper occupancy grid                  
 uint8_t *g_scratch_map_buf = nullptr; /* mapper EXPLORE_UNKNOWN scratch             */
 uint8_t *g_nav_grid_buf    = nullptr; /* nav occupancy grid (separate from mapper)  */
 uint8_t *g_nav_scratch_buf = nullptr; /* nav Dijkstra/scan scratch                 */
+int32_t *g_nav_hybrid_xy   = nullptr; /* hybrid nav external waypoint buffer        */
 bool g_map_allocated = false;         /* true after ultra_map_alloc succeeds        */
 bool g_nav_allocated = false;         /* true after nav auto-alloc succeeds         */
 
@@ -71,6 +74,7 @@ void logf(const char *msg) {
 /* Free only mapper buffers (grid + explore scratch). */
 void freeMapBuffers() {
   g_core.stop();
+  g_core.releaseGrid();
   free(g_grid_buf);        g_grid_buf        = nullptr;
   free(g_scratch_map_buf); g_scratch_map_buf = nullptr;
   g_map_allocated = false;
@@ -81,17 +85,20 @@ void freeNavBuffers() {
   g_nav.stop();
   free(g_nav_grid_buf);    g_nav_grid_buf    = nullptr;
   free(g_nav_scratch_buf); g_nav_scratch_buf = nullptr;
+  free(g_nav_hybrid_xy);   g_nav_hybrid_xy   = nullptr;
   g_nav_allocated = false;
 }
 
 /* Free everything (called on re-begin). */
 void freeBuffers() {
   freeMapBuffers();  /* nulls g_grid_buf, g_scratch_map_buf */
-  freeNavBuffers();  /* nulls g_nav_grid_buf, g_nav_scratch_buf */
+  freeNavBuffers();  /* nulls g_nav_grid_buf, g_nav_scratch_buf, g_nav_hybrid_xy */
   free(g_hybrid_grid_buf);
   free(g_hybrid_scratch);
-  g_hybrid_grid_buf = nullptr;
-  g_hybrid_scratch  = nullptr;
+  free(g_hybrid_explore_xy);
+  g_hybrid_grid_buf   = nullptr;
+  g_hybrid_scratch    = nullptr;
+  g_hybrid_explore_xy = nullptr;
   g_hybrid_on = false;
 }
 
@@ -176,7 +183,7 @@ bool ultra_config_default(ultra_config_t *cfg) {
 
   /* Boot corner-align (wall-referenced origin) — ON by default; bounds gyro/odom drift. */
   cfg->corner_align_enable = true;
-  cfg->corner_align_wall_conv_m = 0.35f; /* free-cell-centre -> wall face; MUST match nav */
+  cfg->corner_align_wall_conv_m = 0.22f; /* free-cell-centre -> wall face; matches physical arena standoff */
   cfg->corner_align_settle_ticks = 5;
 
   /* Monitored lock_perp_axis: lock the perpendicular grid axis while a confirmed side wall
@@ -203,16 +210,19 @@ bool ultra_config_default(ultra_config_t *cfg) {
   cfg->wall_snap_max_corr_cells = 0.5f;
   cfg->wall_snap_front = false;
   cfg->wall_snap_side_mount_m = 0.0f;
-  cfg->wall_snap_hard_mode = true;
+  cfg->wall_snap_hard_mode = false;
   cfg->wall_snap_hard_k = 0.4f;
   cfg->wall_snap_hard_max_gate_rad = 0.12f;
   cfg->wall_snap_hard_max_corr_rad = 0.035f;
 
   /* Motion / heading (3-zone IMU turn with overshoot recovery) */
   cfg->speed_mps = 0.5f;
-  cfg->turn_kp = 2.5f;
+  cfg->turn_kp = 4.5f;
+  cfg->heading_ki = 1.2f;    /* I-gain for forward PI heading: cancels steady-state left-pull.
+                               * Integrator persists across rows and saturates at 75% of max_steer.
+                               * Tune up if residual drift persists; down if oscillation. */
   cfg->turn_max_vel = 0.5f;    /* High turn speed outside creep zone */
-  cfg->turn_creep_zone = 0.5f; /* 0.26 rad = 15 degrees: high speed for 75 deg of 90 deg turn, slow creep near target */
+  cfg->turn_creep_zone = 0.75f; /* 0.75 rad = ~43 degrees: switches to creep mode early to prevent overshoot */
   cfg->turn_creep_vel = 0.05f; /* Reliable slow speed in creep region (least/no oscillations) */
   cfg->turn_stable_ticks = 3;
   cfg->turn_timeout_ticks = 200; /* nav: ~10 s at 20 Hz before a TURNING spin aborts */
@@ -237,6 +247,7 @@ bool ultra_config_default(ultra_config_t *cfg) {
   cfg->find_space_overshoot_m = 0.13f; /* 13 cm past first clear side read before pivoting */
   cfg->reentry_hysteresis = 0.10f; /* NEXT_ROW re-entry gap margin over iterable_dist */
   cfg->commit_roundoff = 0.15f;
+  cfg->commit_wobble_m = 0.0f;
   cfg->overshoot_ignore_ratio = 0.5f;
   cfg->forward_brake_margin_m = 0.0f;
   cfg->step_down_brake_margin_m = 0.015f; /* 1.5 cm brake margin: target 0.285m ensures full 0.30m block travel */
@@ -285,6 +296,7 @@ bool ultra_config_default(ultra_config_t *cfg) {
   cfg->motor_rr_trim = 0.0f;
 
   cfg->imu_gyro_bias_radps = 0.0f; /* read-only snapshot; overwritten by boot calibration */
+  cfg->imu_gyro_scale = 1.0f;      /* calibrated scale multiplier (actual_deg / gyro_deg) */
 
   /* Map / mode / exploration */
   cfg->map_size = 64;
@@ -292,6 +304,7 @@ bool ultra_config_default(ultra_config_t *cfg) {
   cfg->initial_mapsize = 10;
   cfg->explore_unknown_enabled = false;  /* OFF by default — enable explicitly from dashboard */
   cfg->explore_pose_anchored = true;
+  cfg->explore_overwrite_walls = true;
   cfg->explore_turn_penalty = 3;
   cfg->wait_scan_ticks = 8; /* 8 ticks (400ms) ensures multi-cycle integration across 5 US sensors */
   cfg->obstacle_confirm_ticks = 8;
@@ -302,7 +315,7 @@ bool ultra_config_default(ultra_config_t *cfg) {
    * reverse_brake_margin_m, wait_scan_ticks) and adds these planner/heading knobs. */
   cfg->overshoot_ignore_ratio = 0.05f;
   cfg->reverse_brake_margin_m = 0.015f;
-  cfg->reaim_yaw_threshold = 0.01f;    /* rad (~2.9°) cross-track re-aim dead-band  */
+  cfg->reaim_yaw_threshold = 0.087f;   /* rad (~5.0°) cross-track re-aim dead-band  */
   cfg->reaim_lookahead_cells = 3;      /* pure-pursuit look-ahead cells             */
   cfg->nav_inflate_cost = 4.0f;        /* soft wall-adjacent penalty (p2p only)     */
   cfg->nav_inflate_no_diag = true;     /* forbid diagonal into/out of wall-adjacent */
@@ -322,6 +335,7 @@ bool ultra_begin(const ultra_config_t *cfg, const ultra_hal_t *hal) {
   g_estopped = false;
   g_begun = true;
   g_core.setLogCallback([](const char* msg) { logf(msg); });
+  g_nav.setLogCallback([](const char* msg) { logf(msg); });
   logf("[API] ultra_begin OK - deferred alloc: call ultra_map_alloc() before mapping");
   /* Stay in IDLE — no buffers allocated yet; ultra_map_alloc() must be called
    * before switching to MAP_OFFLINE. */
@@ -394,16 +408,6 @@ void ultra_update(void) {
       g_hal.set_velocity(0.0f, 0.0f);
     return;
   }
-  /* ── Chassis servicing pause (ultra_pause / ultra_resume) ───────────────────────────
-   * While paused the FSM is frozen: velocity is held at zero, no state is advanced, no
-   * sensors are read. The gyro continues to integrate in the firmware HAL (hal_read_yaw_rad
-   * is NOT called here, so the firmware can block there during recalibration without
-   * stalling the API). Resuming returns to exactly the FSM state we were in. */
-  if (g_paused) {
-    if (g_hal.set_velocity)
-      g_hal.set_velocity(0.0f, 0.0f);
-    return;
-  }
 
   /* Guard: halt if the required buffers haven't been allocated yet */
   if (g_mode == ULTRA_MODE_MAP_OFFLINE && !g_map_allocated) {
@@ -463,6 +467,10 @@ void ultra_update(void) {
         g_hal.set_velocity(0.0f, 0.0f);
       return;
     }
+    if (g_core.exploreNeedsPlan() && !g_hybrid_explore_flushed) {
+      g_hybrid.flushBand(g_core); /* push inside-band WALL/FREE cells before browser plans */
+      g_hybrid_explore_flushed = true;
+    }
     if (g_core.state() == MapperState::STOPPED && !g_hybrid_done) {
       g_hybrid.finish(g_core); /* flush the final band window */
       g_hybrid_done = true;
@@ -517,18 +525,45 @@ void ultra_estop(void) {
 
 void ultra_clear_estop(void) { g_estopped = false; }
 
-void ultra_pause(void) {
+void ultra_request_pause(void) {
   if (!g_begun) return;
-  g_paused = true;
-  /* Immediately command zero velocity so the car stops on the next HAL tick, not
-   * on the next ultra_update() call. */
-  if (g_hal.set_velocity)
-    g_hal.set_velocity(0.0f, 0.0f);
+  if (g_mode == ULTRA_MODE_NAV) {
+    g_nav.requestPause();
+  } else {
+    g_core.requestPause();
+  }
 }
 
-void ultra_resume(void) { g_paused = false; }
+void ultra_pause(void) {
+  ultra_request_pause();
+}
 
-bool ultra_is_paused(void) { return g_paused; }
+void ultra_resume(void) {
+  if (!g_begun) return;
+  if (g_mode == ULTRA_MODE_NAV) {
+    g_nav.resume();
+  } else {
+    g_core.resume();
+  }
+}
+
+bool ultra_is_paused(void) {
+  if (!g_begun) return false;
+  if (g_mode == ULTRA_MODE_NAV) {
+    return g_nav.isPaused();
+  } else {
+    return g_core.isPaused();
+  }
+}
+
+bool ultra_is_pause_requested(void) {
+  if (!g_begun) return false;
+  if (g_mode == ULTRA_MODE_NAV) {
+    return g_nav.isPauseRequested();
+  } else {
+    return g_core.isPauseRequested();
+  }
+}
 
 bool ultra_get_status(ultra_status_t *out) {
   if (!out || !g_begun)
@@ -542,18 +577,32 @@ bool ultra_get_status(ultra_status_t *out) {
     out->state = (uint8_t)g_nav.state();
     out->cell_x = g_nav.cx();
     out->cell_y = g_nav.cy();
-    g_nav.grid().raw(&w, &h);
+    if (g_nav.isHybrid()) {
+      w = (uint16_t)g_nav.globalW();
+      h = (uint16_t)g_nav.globalH();
+    } else {
+      g_nav.grid().raw(&w, &h);
+      out->blocks_mapped = g_nav.grid().count((uint8_t)CELL_FREE);
+    }
     out->nav_active = g_nav.active();
     out->nav_arrived = g_nav.arrived();
     out->nav_replanning = g_nav.replanning();
     out->nav_path_len = (uint32_t)g_nav.pathLen();
-    out->blocks_mapped = g_nav.grid().count((uint8_t)CELL_FREE);
   } else {
     out->state = (uint8_t)g_core.state();
-    out->cell_x = g_core.cx();
-    out->cell_y = g_core.cy();
-    g_core.grid().raw(&w, &h);
-    out->blocks_mapped = g_core.grid().count((uint8_t)CELL_FREE);
+    if (g_mode == ULTRA_MODE_MAP_HYBRID && g_hybrid_on) {
+      out->cell_x = g_hybrid.winGx0() + g_core.cx();
+      out->cell_y = g_hybrid.winGy0() + g_core.cy();
+      g_core.grid().raw(&w, &h);
+      out->blocks_mapped = g_core.grid().count((uint8_t)CELL_FREE);
+    } else {
+      out->cell_x = g_core.cx();
+      out->cell_y = g_core.cy();
+      if (g_map_allocated) {
+        g_core.grid().raw(&w, &h);
+        out->blocks_mapped = g_core.grid().count((uint8_t)CELL_FREE);
+      }
+    }
   }
   out->map_w = w;
   out->map_h = h;
@@ -602,6 +651,7 @@ const char *ultra_state_name(uint8_t state) {
   case MapperState::EXPLORE_UNKNOWN: return "EXPLORE_UNKNOWN";
   case MapperState::CORNER_ALIGN: return "CORNER_ALIGN";
   case MapperState::STOPPED: return "STOPPED";
+  case MapperState::PAUSED: return "PAUSED";
   }
   return "?";
 }
@@ -613,34 +663,37 @@ bool ultra_hybrid_begin(uint16_t band_cols) {
   const uint16_t rows = 3;
   free(g_hybrid_grid_buf);
   free(g_hybrid_scratch);
+  free(g_hybrid_explore_xy);
   g_hybrid_grid_buf = nullptr;
   g_hybrid_scratch = nullptr;
+  g_hybrid_explore_xy = nullptr;
 
   const size_t gb = UltraGrid::bytesFor(band_cols, rows);
   g_hybrid_grid_buf = (uint8_t *)malloc(gb);
   g_hybrid_scratch = (uint8_t *)malloc(HybridSession::scratchBytes(band_cols, rows));
-  if (!g_hybrid_grid_buf || !g_hybrid_scratch) {
+  g_hybrid_explore_xy = (int32_t *)malloc((size_t)kHybridPathCap * 2 * sizeof(int32_t));
+  if (!g_hybrid_grid_buf || !g_hybrid_scratch || !g_hybrid_explore_xy) {
     logf("ultra_hybrid_begin: band alloc failed (band_cols too large?)");
     free(g_hybrid_grid_buf);
     free(g_hybrid_scratch);
+    free(g_hybrid_explore_xy);
     g_hybrid_grid_buf = nullptr;
     g_hybrid_scratch = nullptr;
+    g_hybrid_explore_xy = nullptr;
     return false;
   }
-  /* v1 hybrid is serpentine-only (docs/19 §1) — force EXPLORE off (its scratch is sized for the
-   * square arena, not the band). Re-init the mapper on the band grid. */
-  ultra_config_t hcfg = g_cfg;
-  hcfg.explore_unknown_enabled = false;
-  if (!g_core.begin(hcfg, g_hybrid_grid_buf, gb, band_cols, rows)) {
+  if (!g_core.begin(g_cfg, g_hybrid_grid_buf, gb, band_cols, rows)) {
     logf("ultra_hybrid_begin: core.begin rejected band grid");
     return false;
   }
+  g_core.enableExternalExplore(g_hybrid_explore_xy, kHybridPathCap);
   g_core.start();
   g_hybrid.begin(g_core, band_cols, rows, g_hybrid_scratch, hybridFlush, nullptr);
   if (g_hal.region_fetch)
     g_hybrid.setFetch(hybridFetch, nullptr); /* enable wider-than-band (docs/19 §5); else vertical-only */
   g_band_cols = band_cols;
   g_hybrid_done = false;
+  g_hybrid_explore_flushed = false;
   g_hybrid_on = true;
   g_estopped = false;
   g_mode = ULTRA_MODE_MAP_HYBRID;
@@ -651,7 +704,138 @@ bool ultra_hybrid_too_wide(void) { return g_hybrid_on && g_hybrid.tooWide(); }
 
 uint32_t ultra_hybrid_chunks(void) { return g_hybrid_on ? g_hybrid.chunksFlushed() : 0; }
 
+bool ultra_hybrid_explore_needs_plan(int32_t *out_gx, int32_t *out_gy,
+                                     int32_t *out_start_dir, float *out_front_m) {
+  if (!g_begun || !g_hybrid_on || !g_core.exploreNeedsPlan())
+    return false;
+  if (out_gx) *out_gx = g_hybrid.winGx0() + g_core.cx();
+  if (out_gy) *out_gy = g_hybrid.winGy0() + g_core.cy();
+  if (out_start_dir) *out_start_dir = g_core.exploreStartDirPublic();
+  if (out_front_m) *out_front_m = g_hal.read_distance_m ? g_hal.read_distance_m(US_FRONT) : 0.0f;
+  return true;
+}
+
+bool ultra_hybrid_set_explore_path(const int32_t *gx_gy_pairs, int count) {
+  if (!g_begun || !g_hybrid_on || !gx_gy_pairs || count < 2)
+    return false;
+  const int n = (count <= kHybridPathCap) ? count : kHybridPathCap;
+  int32_t local_xy[kHybridPathCap * 2];
+  const int wx0 = g_hybrid.winGx0();
+  const int wy0 = g_hybrid.winGy0();
+  for (int i = 0; i < n; ++i) {
+    local_xy[2 * i] = gx_gy_pairs[2 * i] - wx0;
+    local_xy[2 * i + 1] = gx_gy_pairs[2 * i + 1] - wy0;
+  }
+  g_hybrid_explore_flushed = false;
+  return g_core.setExternalExplorePath(local_xy, n);
+}
+
+void ultra_hybrid_set_explore_done(void) {
+  if (!g_begun || !g_hybrid_on)
+    return;
+  g_hybrid_explore_flushed = false;
+  g_core.setExternalExploreDone();
+}
+
 /* ── Navigation C API ──────────────────────────────────────────────────────────── */
+bool ultra_nav_hybrid_begin(uint16_t global_w, uint16_t global_h, uint16_t win_r) {
+  if (!g_begun || global_w == 0 || global_h == 0 || win_r == 0)
+    return false;
+  freeNavBuffers();
+  const uint16_t wsize = (uint16_t)(2 * win_r + 1);
+  const size_t win_bytes = UltraGrid::bytesFor(wsize, wsize);
+  g_nav_grid_buf = (uint8_t *)malloc(win_bytes);
+  g_nav_hybrid_xy = (int32_t *)malloc((size_t)kHybridPathCap * 2 * sizeof(int32_t));
+  if (!g_nav_grid_buf || !g_nav_hybrid_xy) {
+    logf("[API] ultra_nav_hybrid_begin: alloc failed");
+    freeNavBuffers();
+    return false;
+  }
+  if (!g_nav.beginHybrid(g_cfg, global_w, global_h, win_r, g_nav_grid_buf, win_bytes,
+                         g_nav_hybrid_xy, kHybridPathCap)) {
+    logf("[API] ultra_nav_hybrid_begin: beginHybrid failed");
+    freeNavBuffers();
+    return false;
+  }
+  g_nav_allocated = true;
+  {
+    static char hmsg[112];
+    snprintf(hmsg, sizeof(hmsg),
+             "[API] nav hybrid begin OK: global=%ux%u local_win=%ux%u (%zuB)",
+             (unsigned)global_w, (unsigned)global_h, (unsigned)wsize, (unsigned)wsize, win_bytes);
+    logf(hmsg);
+  }
+  return true;
+}
+
+bool ultra_nav_is_hybrid(void) {
+  return g_begun && g_nav_allocated && g_nav.isHybrid();
+}
+
+bool ultra_nav_hybrid_needs_window(int32_t *out_cx, int32_t *out_cy, int32_t *out_r) {
+  if (!g_begun || !g_nav_allocated || !g_nav.isHybrid())
+    return false;
+  int cx = 0, cy = 0, r = 0;
+  if (!g_nav.needsHybridWindow(cx, cy, r))
+    return false;
+  if (out_cx) *out_cx = cx;
+  if (out_cy) *out_cy = cy;
+  if (out_r) *out_r = r;
+  return true;
+}
+
+void ultra_nav_hybrid_set_window(int32_t cx, int32_t cy, int32_t r, const uint8_t *cells) {
+  if (!g_begun || !g_nav_allocated || !g_nav.isHybrid())
+    return;
+  g_nav.setHybridWindow((int)cx, (int)cy, (int)r, cells);
+}
+
+bool ultra_nav_hybrid_needs_plan(int32_t *out_mode, int32_t *out_cx, int32_t *out_cy,
+                                 int32_t *out_tx, int32_t *out_ty) {
+  if (!g_begun || !g_nav_allocated || !g_nav.isHybrid())
+    return false;
+  int mode = 0, cx = 0, cy = 0, tx = -1, ty = -1;
+  if (!g_nav.hybridNeedsPlan(mode, cx, cy, tx, ty))
+    return false;
+  if (out_mode) *out_mode = mode;
+  if (out_cx) *out_cx = cx;
+  if (out_cy) *out_cy = cy;
+  if (out_tx) *out_tx = tx;
+  if (out_ty) *out_ty = ty;
+  return true;
+}
+
+bool ultra_nav_hybrid_set_path(const int32_t *xy_pairs, int count, int32_t tx, int32_t ty) {
+  if (!g_begun || !g_nav_allocated || !g_nav.isHybrid())
+    return false;
+  return g_nav.setHybridPath(xy_pairs, count, (int)tx, (int)ty);
+}
+
+void ultra_nav_hybrid_set_scan_done(void) {
+  if (!g_begun || !g_nav_allocated || !g_nav.isHybrid())
+    return;
+  g_nav.setHybridScanDone();
+}
+
+void ultra_nav_hybrid_set_blocked(void) {
+  if (!g_begun || !g_nav_allocated || !g_nav.isHybrid())
+    return;
+  g_nav.setHybridBlocked();
+}
+
+bool ultra_nav_hybrid_take_cell_update(int32_t *out_x, int32_t *out_y, uint8_t *out_val) {
+  if (!g_begun || !g_nav_allocated || !g_nav.isHybrid())
+    return false;
+  int x = 0, y = 0;
+  uint8_t v = 0;
+  if (!g_nav.takeHybridCellUpdate(x, y, v))
+    return false;
+  if (out_x) *out_x = x;
+  if (out_y) *out_y = y;
+  if (out_val) *out_val = v;
+  return true;
+}
+
 bool ultra_nav_load_map(const char *ascii) {
   if (!g_begun || !ascii)
     return false;
@@ -684,8 +868,10 @@ bool ultra_nav_use_current_map(void) {
   for (int y = 0; y < sh; ++y)
     for (int x = 0; x < sw; ++x)
       if (src.get(x, y) != CELL_UNKNOWN) {
-        if (x < minx) minx = x; if (x > maxx) maxx = x;
-        if (y < miny) miny = y; if (y > maxy) maxy = y;
+        if (x < minx) minx = x;
+        if (x > maxx) maxx = x;
+        if (y < miny) miny = y;
+        if (y > maxy) maxy = y;
       }
   if (maxx < 0) {
     logf("[API] ultra_nav_use_current_map: mapper grid has no known cells");
@@ -778,6 +964,12 @@ bool ultra_nav_stop(void) {
   return true;
 }
 
+float ultra_nav_map_yaw_rad(void) {
+  if (!g_begun || !g_nav_allocated)
+    return 0.0f;
+  return static_cast<float>(g_nav.mapYaw());
+}
+
 const char *ultra_nav_state_name(uint8_t state) {
   switch ((NavState)state) {
   case NavState::AWAITING_POSITION: return "AWAITING_POSITION";
@@ -792,6 +984,7 @@ const char *ultra_nav_state_name(uint8_t state) {
   case NavState::FULL_SCAN_PLANNING: return "FULL_SCAN_PLANNING";
   case NavState::RETURNING_TO_BASE: return "RETURNING_TO_BASE";
   case NavState::STOPPED: return "STOPPED";
+  case NavState::PAUSED: return "PAUSED";
   }
   return "?";
 }

@@ -1,0 +1,38 @@
+<?xml version="1.0" ?>
+<sdf version="1.6">
+  <world name="s_shape_3x_world">
+    <include><uri>model://ground_plane</uri></include>
+    <include><uri>model://sun</uri></include>
+    <scene>
+      <shadows>false</shadows>
+      <grid>false</grid>
+      <origin_visual>false</origin_visual>
+    </scene>
+    <gui fullscreen="false">
+      <camera name="top_view">
+        <pose>0 0 22 0 1.57 0</pose>
+      </camera>
+    </gui>
+    <!-- Symmetric 11.40m x 11.40m (38x38 blocks @ 0.30m) internal room:
+         3 horizontal corridors of 3.60m (12 blocks) each,
+         2 symmetric 3.60m (12-block) doorway gaps, 0.30m (1-block) baffles. -->
+    <model name="wall_top"><static>true</static><pose>0 5.80 0.5 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>11.80 0.20 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>11.80 0.20 1</size></box></geometry></visual></link></model>
+    <model name="wall_bot"><static>true</static><pose>0 -5.80 0.5 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>11.80 0.20 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>11.80 0.20 1</size></box></geometry></visual></link></model>
+    <model name="wall_left"><static>true</static><pose>-5.80 0 0.5 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.20 11.80 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.20 11.80 1</size></box></geometry></visual></link></model>
+    <model name="wall_right"><static>true</static><pose>5.80 0 0.5 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.20 11.80 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.20 11.80 1</size></box></geometry></visual></link></model>
+    <model name="obs_1"><static>true</static><pose>1.85 1.95 0.5 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>7.90 0.30 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>7.90 0.30 1</size></box></geometry></visual></link></model>
+    <model name="obs_2"><static>true</static><pose>-1.85 -1.95 0.5 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>7.90 0.30 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>7.90 0.30 1</size></box></geometry></visual></link></model>
+  </world>
+</sdf>

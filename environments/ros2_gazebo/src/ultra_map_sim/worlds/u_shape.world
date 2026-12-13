@@ -1,0 +1,54 @@
+<?xml version="1.0" ?>
+<!-- 
+  ==================================================================================
+  WORLD DIMENSIONS AND BLOCK FITTING SUMMARY (oneblock_dist_m = 0.30 m)
+  ==================================================================================
+  1. Physical Dimensions:
+     - Left & Right Corridors: Width = 1.0 m (x inside [-2.0, -1.0] and [1.0, 2.0])
+                               Length/Height = 4.0 m (y inside [-2.0, 2.0])
+     - Bottom Passage:         Width (span) = 2.0 m (x inside [-1.0, 1.0])
+                               Height (clearance) = 1.0 m (y inside [-2.0, -1.0])
+
+  2. Pure Geometric Block Fitting (Theoretical count):
+     - Left/Right Corridors:   Horizontally: 3.33 blocks, Vertically: 13.33 blocks
+     - Bottom Passage:         Horizontally: 6.67 blocks, Vertically: 3.33 blocks
+
+  3. Algorithmic Mapped / Traversable Fitting (Robot center travel, min_safe_dist = 0.30m):
+     - Left/Right Corridors:   Horizontally: 0 blocks (single column, 1 free cell)
+                               Vertically: 10.0 blocks (10 steps, 11 free cells)
+     - Bottom Passage:         Horizontally: 10.0 blocks (10 steps from corridor centerlines, 11 free cells)
+                               Vertically: 0 blocks (single row, 1 free cell)
+  ==================================================================================
+-->
+<sdf version="1.6">
+  <world name="u_shape_world">
+    <include><uri>model://ground_plane</uri></include>
+    <include><uri>model://sun</uri></include>
+    <scene>
+      <shadows>false</shadows>
+      <grid>false</grid>
+      <origin_visual>false</origin_visual>
+    </scene>
+    <gui fullscreen="false">
+      <camera name="top_view">
+        <pose>0 0 10 0 1.57 0</pose>
+      </camera>
+    </gui>
+    <!-- 4.20m x 4.20m internal (14 x 14 blocks @ 0.30m): 1.20m (4-block) corridors around 1.80m x 3.00m (6x10) core -->
+    <model name="wall_top"><static>true</static><pose>0 2.2 0.5 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>4.6 0.2 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>4.6 0.2 1</size></box></geometry></visual></link></model>
+    <model name="wall_bot"><static>true</static><pose>0 -2.2 0.5 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>4.6 0.2 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>4.6 0.2 1</size></box></geometry></visual></link></model>
+    <model name="wall_left"><static>true</static><pose>-2.2 0 0.5 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.2 4.6 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.2 4.6 1</size></box></geometry></visual></link></model>
+    <model name="wall_right"><static>true</static><pose>2.2 0 0.5 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>0.2 4.6 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>0.2 4.6 1</size></box></geometry></visual></link></model>
+    <model name="inner_block"><static>true</static><pose>0 0.6 0.5 0 0 0</pose>
+      <link name="l"><collision name="c"><geometry><box><size>1.8 3.0 1</size></box></geometry></collision>
+      <visual name="v"><geometry><box><size>1.8 3.0 1</size></box></geometry></visual></link></model>
+  </world>
+</sdf>

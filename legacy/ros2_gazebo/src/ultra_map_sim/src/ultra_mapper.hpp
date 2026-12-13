@@ -419,7 +419,12 @@ public:
     }
   }
 
-  ~UltraMapper() { log_event("Node shutting down."); }
+  ~UltraMapper() {
+    log_event("Node shutting down.");
+    if (debug_log_.is_open()) {
+      debug_log_.close();
+    }
+  }
 
 private:
   // ---------------------------
@@ -437,18 +442,20 @@ private:
   }
 
   void log_event(const std::string &line) {
-    std::ofstream f("ultra_debug.log", std::ios::app);
-    if (!f.is_open()) {
-      static bool warned = false;
-      if (!warned) {
-        RCLCPP_ERROR(this->get_logger(),
-                     "CRITICAL: Could not open ultra_debug.log for writing!");
-        warned = true;
+    if (!debug_log_.is_open()) {
+      debug_log_.open("ultra_debug.log", std::ios::app);
+      if (!debug_log_.is_open()) {
+        static bool warned = false;
+        if (!warned) {
+          RCLCPP_ERROR(this->get_logger(),
+                       "CRITICAL: Could not open ultra_debug.log for writing!");
+          warned = true;
+        }
+        return;
       }
-      return;
     }
-    f << now_str() << " | " << line << std::endl;
-    f.close();
+    debug_log_ << now_str() << " | " << line << "\n";
+    debug_log_.flush();
   }
 
   inline void commitPrevPos() { prev_pos_ = curr_pos_; }
@@ -729,6 +736,7 @@ private:
   // ---------------- Sensor helpers ----------------
   double medianRange(const sensor_msgs::msg::LaserScan &scan) {
     std::vector<double> vals;
+    vals.reserve(scan.ranges.size());
     int close_count = 0;
     for (float r : scan.ranges) {
       if (!std::isfinite(r))
@@ -740,8 +748,9 @@ private:
       }
     }
     if (!vals.empty()) {
-      std::sort(vals.begin(), vals.end());
-      return vals[vals.size() / 2];
+      size_t mid = vals.size() / 2;
+      std::nth_element(vals.begin(), vals.begin() + mid, vals.end());
+      return vals[mid];
     }
     if (close_count > 0) {
       return 0.01; // sensor clipping into wall
@@ -834,22 +843,13 @@ private:
     // SENSOR_SNAPSHOT is emitted by onLeftScan; no duplicate needed here
   }
 
-  double frontDist(int = 0) {
-    std::ostringstream s;
-    s << "frontDist: dist=" << front_dist_;
-    log_event(s.str());
+  inline double frontDist(int = 0) const {
     return front_dist_;
   }
-  double leftDist(int = 0) {
-    std::ostringstream s;
-    s << "leftDist: dist=" << left_dist_;
-    log_event(s.str());
+  inline double leftDist(int = 0) const {
     return left_dist_;
   }
-  double rightDist(int = 0) {
-    std::ostringstream s;
-    s << "rightDist: dist=" << right_dist_;
-    log_event(s.str());
+  inline double rightDist(int = 0) const {
     return right_dist_;
   }
 
@@ -1333,7 +1333,7 @@ private:
 
   // Map functions
   void ensureMapCapacityFor(int x, int y) {
-    if (x <= 1 || x >= mapsize_ - 2 || y <= 1 || y >= mapsize_ - 2) {
+    while (x <= 1 || x >= mapsize_ - 2 || y <= 1 || y >= mapsize_ - 2) {
       expandMap();
     }
   }
@@ -1376,6 +1376,22 @@ private:
     if (row_start_y_ >= 0)
       row_start_y_ += offset;
     ref_offset_ = mapsize_ / 2;
+
+    // Remap explore state if expansion occurs during post-sweep exploration
+    for (auto &wp : explore_path_) {
+      if (wp.size() >= 2) {
+        wp[0] += offset;
+        wp[1] += offset;
+      }
+    }
+    if (!explore_visited_cells_.empty()) {
+      std::set<std::pair<int, int>> shifted_visited;
+      for (const auto &cell : explore_visited_cells_) {
+        shifted_visited.insert({cell.first + offset, cell.second + offset});
+      }
+      explore_visited_cells_.swap(shifted_visited);
+    }
+
     RCLCPP_INFO(this->get_logger(), "New curr_pos=(%d,%d)", curr_pos_[0],
                 curr_pos_[1]);
     RCLCPP_INFO(this->get_logger(), "New prev_pos=(%d,%d)", prev_pos_[0],
@@ -4311,14 +4327,11 @@ private:
       return {-1, -1};
 
     // BFS over FREE cells; track best frontier by Manhattan distance.
-    // Cells already targeted in a previous BFS round are skipped — they were
-    // either physically visited or confirmed unreachable, so re-targeting them
-    // would cause an infinite loop.
-    std::vector<std::vector<bool>> visited(rows,
-                                           std::vector<bool>(cols, false));
+    // 1D flat visited buffer to eliminate per-row vector allocations
+    std::vector<uint8_t> visited(rows * cols, 0);
     std::queue<std::pair<int, int>> q;
     q.push({sx, sy});
-    visited[sy][sx] = true;
+    visited[sy * cols + sx] = 1;
 
     std::vector<int> best{-1, -1};
     int best_dist = INT_MAX;
@@ -4334,6 +4347,7 @@ private:
         int nx = cx + dx4[d], ny = cy + dy4[d];
         if (nx < 0 || nx >= cols || ny < 0 || ny >= rows)
           continue;
+        int n_idx = ny * cols + nx;
         if (grid_map_[ny][nx] == GRID_UNKNOWN) {
           // Skip cells already used as a BFS target in this explore session
           if (explore_visited_cells_.count({nx, ny}))
@@ -4343,8 +4357,8 @@ private:
             best_dist = dist;
             best = {nx, ny};
           }
-        } else if (grid_map_[ny][nx] == GRID_FREE && !visited[ny][nx]) {
-          visited[ny][nx] = true;
+        } else if (grid_map_[ny][nx] == GRID_FREE && !visited[n_idx]) {
+          visited[n_idx] = 1;
           q.push({nx, ny});
         }
       }
@@ -4400,13 +4414,10 @@ private:
     struct State {
       int x, y, dir;
     };
-    // dist[y][x][dir] = best known cost
-    std::vector<std::vector<std::vector<int>>> dist(
-        rows,
-        std::vector<std::vector<int>>(cols, std::vector<int>(NDIRS, INT_MAX)));
-    std::vector<std::vector<std::vector<State>>> parent(
-        rows, std::vector<std::vector<State>>(
-                  cols, std::vector<State>(NDIRS, {-1, -1, -1})));
+    // 1D flat buffers to eliminate thousands of 3D nested vector heap allocations
+    auto s_idx = [=](int y, int x, int d) { return (y * cols + x) * NDIRS + d; };
+    std::vector<int> dist(rows * cols * NDIRS, INT_MAX);
+    std::vector<State> parent(rows * cols * NDIRS, {-1, -1, -1});
 
     // Min-heap: {cost, x, y, dir}
     using Entry = std::tuple<int, int, int, int>;
@@ -4430,7 +4441,7 @@ private:
 
     for (int d = 0; d < NDIRS; d++) {
       int cost = (start_dir < 0) ? 0 : turnCost(start_dir, d);
-      dist[sy][sx][d] = cost;
+      dist[s_idx(sy, sx, d)] = cost;
       pq.push({cost, sx, sy, d});
     }
 
@@ -4438,7 +4449,7 @@ private:
     while (!pq.empty()) {
       auto [c, cx, cy, cd] = pq.top();
       pq.pop();
-      if (c > dist[cy][cx][cd])
+      if (c > dist[s_idx(cy, cx, cd)])
         continue; // stale
       if (cx == gx && cy == gy) {
         found_x = cx;
@@ -4457,9 +4468,10 @@ private:
           continue;
         int tc = turnCost(cd, nd);
         int nc = c + 1 + tc; // 1 per step + turn penalty
-        if (nc < dist[ny][nx][nd]) {
-          dist[ny][nx][nd] = nc;
-          parent[ny][nx][nd] = {cx, cy, cd};
+        int next_idx = s_idx(ny, nx, nd);
+        if (nc < dist[next_idx]) {
+          dist[next_idx] = nc;
+          parent[next_idx] = {cx, cy, cd};
           pq.push({nc, nx, ny, nd});
         }
       }
@@ -4472,7 +4484,7 @@ private:
     int rx = found_x, ry = found_y, rd = found_dir;
     while (rx >= 0) {
       path.push_back({rx, ry});
-      State p = parent[ry][rx][rd];
+      State p = parent[s_idx(ry, rx, rd)];
       if (p.x < 0)
         break;
       rx = p.x;
@@ -4496,10 +4508,11 @@ private:
       int x, y, parent;
     };
     std::vector<Cell> cells;
-    std::vector<std::vector<int>> idx(rows, std::vector<int>(cols, -1));
+    cells.reserve(rows * cols / 4);
+    std::vector<int> idx(rows * cols, -1);
 
     cells.push_back({sx, sy, -1});
-    idx[sy][sx] = 0;
+    idx[sy * cols + sx] = 0;
     std::queue<int> q;
     q.push(0);
 
@@ -4515,7 +4528,8 @@ private:
         int nx = cx + dx4[d], ny = cy + dy4[d];
         if (nx < 0 || nx >= cols || ny < 0 || ny >= rows)
           continue;
-        if (idx[ny][nx] >= 0)
+        int n_idx = ny * cols + nx;
+        if (idx[n_idx] >= 0)
           continue;
         // Allow walking over FREE cells; allow stepping INTO UNKNOWN only at
         // goal
@@ -4524,13 +4538,13 @@ private:
           continue;
         if (grid_map_[ny][nx] == GRID_UNKNOWN && !is_goal)
           continue;
-        idx[ny][nx] = (int)cells.size();
+        idx[n_idx] = (int)cells.size();
         cells.push_back({nx, ny, ci});
         if (is_goal) {
           found = (int)cells.size() - 1;
           break;
         }
-        q.push(idx[ny][nx]);
+        q.push(idx[n_idx]);
       }
     }
     if (found < 0)
@@ -5129,4 +5143,7 @@ private:
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
 
   rclcpp::TimerBase::SharedPtr timer_;
+
+  // Persistent debug log stream
+  std::ofstream debug_log_;
 }; // class UltraMapper

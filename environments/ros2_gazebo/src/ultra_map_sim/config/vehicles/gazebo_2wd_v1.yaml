@@ -1,0 +1,15 @@
+# Vehicle profile override example for additional ROS/Gazebo chassis variants.
+# Load with: ros2 launch ultra_map_sim sim.launch.py params_file:=/path/to/gazebo_2wd_v1.yaml
+# Only parameters differing from params.yaml defaults need to be specified when layered,
+# or copy params.yaml here as a standalone vehicle definition.
+
+/**:
+  ros__parameters:
+    car_width_m: 0.26
+    car_length_m: 0.30
+    wheel_base_m: 0.24
+    corner_align_front_mount_m: 0.15
+    wall_snap_side_mount_m: 0.0
+    sensor_open_range_m: 10.0
+    sensor_max_range_m: 4.0
+    inline_steering_enable: true

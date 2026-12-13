@@ -1,0 +1,158 @@
+# ==============================================================================
+# Ultrasonic-SLAM — ROS 2 + Gazebo Bridge Configuration
+# ==============================================================================
+# Unified parameter file for `ultra_ros_bridge_node` driving the portable core/
+# SLAM C API. Tuned for Gazebo Classic diff-drive physics (`ultra_robot.urdf.xacro`)
+# and compared explicitly against `vehicles/esp32_4wd_v1`.
+#
+# Removed ESP32-only hardware fields (handled by Gazebo physics/plugins):
+#   - motor_{left,right}_{trim,start_delay_ms} & 20 motor_{fl,rl,fr,rr}_* PWM fields
+#   - metres_per_tick, encoder_ticks_per_rev, distance_per_rev_m
+#   - imu_gyro_bias_radps, imu_gyro_scale
+#   - Dead legacy struct fields: side_confirm_ticks, corner_front_block_max, initial_mapsize
+# ==============================================================================
+
+/**:
+  ros__parameters:
+    # ── Robot Geometry (matches urdf/ultra_robot.urdf.xacro) ─────────────────
+    car_width_m: 0.26
+    car_length_m: 0.30
+    wheel_base_m: 0.24
+    oneblock_dist_m: 0.30
+    corner_align_front_mount_m: 0.15
+    wall_snap_side_mount_m: 0.11
+    corner_detect_m: 0.60
+
+    # ── Boot Corner Alignment ────────────────────────────────────────────────
+    corner_align_enable: true
+    corner_align_wall_conv_m: 0.45
+    corner_align_settle_ticks: 5
+
+    # ── Wall-Snap Cross-Track & Front Correction ─────────────────────────────
+    wall_snap_enable: false
+    wall_snap_k: 0.35
+    wall_snap_min_m: 0.08
+    wall_snap_max_m: 1.50
+    wall_snap_gate_m: 0.25
+    wall_snap_max_corr_cells: 0.25
+    wall_snap_front: true
+    wall_snap_hard_mode: false
+    wall_snap_hard_k: 0.40
+    wall_snap_hard_max_gate_rad: 0.12
+    wall_snap_hard_max_corr_rad: 0.035
+
+    # ── Slip / Drift Feed-Forward & Skid Compensation ────────────────────────
+    slip_ff_enable: false
+    slip_ff_k: 0.50
+    slip_ewma_alpha: 0.20
+    slip_min_samples: 3
+    slip_max_per_m: 0.08
+    slip_skip_after_turn: 3
+    slip_ff_max_corr_cells: 0.25
+    # Gazebo rear casters have near-zero rotational skid (0.0 vs hardware empirical)
+    turn_skid_comp_cw_m: 0.0
+    turn_skid_comp_ccw_m: 0.0
+    lock_perp_axis: true
+    lock_perp_monitor_enable: true
+    lock_perp_budget_m: 0.12
+
+    # ── Motion / Heading / Turn Control (Tuned for Gazebo diff-drive) ────────
+    speed_mps: 0.50
+    turn_kp: 1.50                    # Lower than ESP32 (4.5): no motor deadband in Gazebo
+    heading_ki: 0.0                  # Zero vs ESP32 (1.2): symmetric sim wheels/IMU
+    turn_max_vel: 1.00
+    turn_creep_zone: 0.18            # Tighter than ESP32 (0.75 rad): near-instant sim braking
+    turn_creep_vel: 0.08
+    turn_stable_ticks: 4
+    turn_timeout_ticks: 200
+    yaw_tolerance: 0.01              # ~0.57 deg crisp convergence in sim
+    heading_correction_kp: 1.0
+    heading_max_correction: 0.40
+    use_proportional_turn: true
+    pose_anchored_blocks: true
+    lattice_phase_clamp_m: 0.05
+    realign_yaw_threshold_deg: 2.0
+    reaim_yaw_threshold: 0.05        # ~2.9 deg nav path re-aim gate
+    reaim_lookahead_cells: 3
+
+    # ── Safety / Clearances / Sensor Filtering ───────────────────────────────
+    min_safe_dist: 0.30
+    min_safe_dist_side: 0.10
+    min_safe_dist_front: 0.25
+    corner_front_block_max_m: 0.50
+    iterable_dist: 0.40
+    iterable_dist_find_space: 0.60
+    find_space_overshoot_m: 0.13
+    reentry_hysteresis: 0.10
+    commit_roundoff: 0.10            # Safety-only 10% fraction (worlds are integer-aligned to 0.30m)
+    commit_wobble_m: 0.05            # Dynamic per-stop sensor/chassis jitter margin (5cm = F 0.21..0.26m @ 0.5m/s)
+    overshoot_ignore_ratio: 0.25
+    forward_brake_margin_m: 0.015
+    step_down_brake_margin_m: 0.015
+    reverse_brake_margin_m: 0.015
+    wall_near_dist: 0.45
+    turn_front_margin: 0.30
+    free_max_side_dist: 0.60
+    parallel_extra_margin: 0.20
+
+    # ── Map / Exploration / Nav Planner ──────────────────────────────────────
+    map_size: 64                     # Host RAM allows 64x64+ (covers h_shape_3x cleanly)
+    hybrid_band_cols: 32             # Car-side 32x3 local band (unbounded room via browser region_fetch)
+    explore_unknown_enabled: true
+    explore_pose_anchored: true
+    explore_overwrite_walls: true
+    explore_turn_penalty: 1
+    wait_scan_ticks: 5               # Faster settle in Gazebo (no mux crosstalk)
+    obstacle_confirm_ticks: 3        # Lower than ESP32 (8): noise-free ray sensors
+    pose_gate_enc_safety: 2.0
+    nav_inflate_cost: 4.0
+    nav_inflate_no_diag: true
+    turn_penalty: 3.0
+    noise_tolerance_blocks: 2
+
+    # ── ROS 2 Bridge & Gazebo HAL Settings ───────────────────────────────────
+    timer_ms: 50
+    web_enable: true
+    web_port: 8081                   # Port != 8080 lets app.js use single-port ws://host/ws
+    mapping_mode: "offline"          # "offline" | "hybrid"
+    startup_mode: "idle"             # "idle" | "map" | "nav"
+    autostart: false
+    map_file: "map_output.txt"
+    auto_save_map: true
+    map_frame: "odom"
+
+    cmd_vel_topic: "/cmd_vel"
+    odom_topic: "/odom"
+    imu_topic: "/imu"
+    us_front_topic: "/us/front"
+    us_front_left_topic: "/us/front_left"
+    us_front_right_topic: "/us/front_right"
+    us_left_topic: "/us/left"
+    us_right_topic: "/us/right"
+    start_mapping_topic: "/start_mapping"
+    start_nav_topic: "/start_nav"
+    nav_target_topic: "/nav_target"
+    nav_status_topic: "/nav_status"
+    estop_topic: "/estop"
+    pause_topic: "/pause_slam"
+    occupancy_grid_topic: "/ultra_map"
+    planned_path_topic: "/planned_path"
+
+    inline_steering_enable: true     # Set false to suppress angular trim while driving straight
+    linear_vel_scale: 1.0
+    angular_vel_scale: 1.0
+    sensor_open_range_m: 10.0        # Gazebo open sentinel (vs core 1.0m synthetic open)
+    sensor_max_range_m: 4.0          # URDF ultrasonic ray max range
+    sensor_min_valid_m: 0.02         # URDF ultrasonic ray min range
+    zero_yaw_on_map_start: true      # Aligns world spawn yaw to map +X frame
+    hybrid_require_client: true      # Pause hybrid sweep if UI disconnected (ESP32 parity)
+
+    # Sim-only drift injection harness (0.0 disables)
+    drift_inject_odom_m_per_m: 0.0
+    drift_inject_yaw_rad_per_m: 0.0
+
+    # Optional CLI auto-nav startup coordinates (-1 disables)
+    nav_start_x: -1
+    nav_start_y: -1
+    nav_start_yaw_rad: 0.0
+    nav_coverage_on_start: false

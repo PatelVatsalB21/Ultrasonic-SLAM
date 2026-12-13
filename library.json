@@ -1,0 +1,29 @@
+{
+  "name": "Ultrasonic-SLAM",
+  "version": "0.1.0",
+  "description": "Lightweight, hardware-agnostic indoor ultrasonic mapping and navigation core with C ABI and HAL callbacks.",
+  "keywords": [
+    "slam",
+    "ultrasonic",
+    "robotics",
+    "navigation",
+    "mapping",
+    "esp32",
+    "embedded"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/PatelVatsalB21/Ultrasonic-SLAM.git"
+  },
+  "license": "Apache-2.0",
+  "frameworks": "*",
+  "platforms": "*",
+  "headers": "ultra_api.h",
+  "build": {
+    "includeDir": "core/include",
+    "srcDir": "core/src",
+    "flags": [
+      "-std=gnu++17"
+    ]
+  }
+}

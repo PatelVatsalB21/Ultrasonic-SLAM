@@ -605,7 +605,7 @@
         <!-- Guided flow card -->
         <div class="card">
           <div class="card-title"><span class="card-title-icon">🧭</span> Navigation Setup</div>
-          <div class="nav-flow">
+          <div class="nav-flow" id="nav-flow-container">
 
             <!-- Step 1: Load map -->
             <div class="flow-step active" id="nav-step-1">
@@ -627,10 +627,18 @@
               <div class="flow-step-num">2</div>
               <div class="flow-step-content">
                 <div class="flow-step-title">Set Start Cell</div>
-                <div class="flow-step-desc">Tap the car's real starting cell on the map.</div>
-                <button class="btn btn-sm btn-setpos" id="btn-nav-set-start" onclick="NavTab.enterSetStartMode()" disabled>
-                  👆 Tap Start Cell
-                </button>
+                <div class="flow-step-desc">Choose initial heading and tap the car's starting cell on the map.</div>
+                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:6px;">
+                  <select id="nav-start-heading" style="padding:4px 6px; border-radius:4px; background:var(--bg-card,#1e2430); color:var(--text,#e2e8f0); border:1px solid var(--border,#334155); font-size:12px;">
+                    <option value="0">➡ +X (0°)</option>
+                    <option value="90">⬆ +Y (90°)</option>
+                    <option value="180">⬅ -X (180°)</option>
+                    <option value="270">⬇ -Y (270°)</option>
+                  </select>
+                  <button class="btn btn-sm btn-setpos" id="btn-nav-set-start" onclick="NavTab.enterSetStartMode()" disabled>
+                    👆 Tap Start Cell
+                  </button>
+                </div>
                 <div id="start-cell-val" class="text-muted text-sm mt-8">Not set</div>
               </div>
             </div>
@@ -641,8 +649,9 @@
               <div class="flow-step-content">
                 <div class="flow-step-title">Choose Objective</div>
                 <div id="nav-obj-pt" style="margin-bottom:8px;">
-                  <div class="flow-step-desc">Tap a free cell on the map to set the target.</div>
+                  <div class="flow-step-desc">Tap a free cell on the map — or use the button to clear and re-pick.</div>
                   <div id="target-cell-val" class="text-muted text-sm">No target set</div>
+                  <button class="btn btn-sm btn-outline" style="margin-top:6px;" onclick="NavTab.clearTarget()">🎯 Set New Target</button>
                 </div>
                 <div class="coverage-toggle-wrap">
                   <label class="field-bool" title="Toggle full-coverage mode">
@@ -804,6 +813,6 @@
   <span>STOP</span>
 </button>
 
-<script src="app.js"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

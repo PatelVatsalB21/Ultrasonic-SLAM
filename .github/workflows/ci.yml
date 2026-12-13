@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  host-cmake:
+    name: Host Sim & Minimal Example (CMake)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and run host_sim
+        run: |
+          cmake -S environments/host_sim -B environments/host_sim/build
+          cmake --build environments/host_sim/build --parallel
+          ./environments/host_sim/build/ultra_host_sim
+
+      - name: Build and run minimal_hal_example
+        run: |
+          cmake -S examples/minimal_hal_example -B examples/minimal_hal_example/build
+          cmake --build examples/minimal_hal_example/build --parallel
+          ./examples/minimal_hal_example/build/minimal_hal_example
+
+  platformio:
+    name: PlatformIO (native + esp32dev)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: ${{ runner.os }}-pio-${{ hashFiles('vehicles/esp32_4wd_v1/platformio.ini') }}
+
+      - name: Install PlatformIO
+        run: pip install platformio
+
+      - name: Run native test harness
+        working-directory: vehicles/esp32_4wd_v1
+        run: pio run -e native -t exec
+
+      - name: Build esp32dev (MPU6050 I2C)
+        working-directory: vehicles/esp32_4wd_v1
+        run: pio run -e esp32dev
+
+      - name: Build esp32dev_spi (BMI323 SPI)
+        working-directory: vehicles/esp32_4wd_v1
+        run: pio run -e esp32dev_spi

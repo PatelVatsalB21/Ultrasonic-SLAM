@@ -73,6 +73,7 @@ typedef struct ultra_config_s {
   /* ── Motion / heading ──────────────────────────────────────────────────────── */
   float speed_mps;
   float turn_kp;
+  float heading_ki;        /* Integral gain for forward heading PI controller (cancels steady-state left-pull) */
   float turn_max_vel;
   float turn_creep_zone;
   float turn_creep_vel;
@@ -105,6 +106,7 @@ typedef struct ultra_config_s {
                                   * ~0.13 m for a 0.30x0.29 m car; tune up if clipping persists. */
   float reentry_hysteresis;
   float commit_roundoff;
+  float commit_wobble_m;         /* per-stop chassis/sensor jitter margin (m); added to roundoff */
   float overshoot_ignore_ratio;
   float forward_brake_margin_m;
   float step_down_brake_margin_m;
@@ -176,6 +178,7 @@ typedef struct ultra_config_s {
   float motor_rr_trim;      /* Rear-Right  individual PWM trim */
 
   float imu_gyro_bias_radps;
+  float imu_gyro_scale;             /* Multiplicative gyro sensitivity scale factor (1.0 = nominal) */
 
   /* ── Map / mode / exploration ──────────────────────────────────────────────── */
   uint16_t map_size;               /* bounded fixed arena side (docs/09 §6.3) */
@@ -184,6 +187,7 @@ typedef struct ultra_config_s {
   uint16_t initial_mapsize;
   bool explore_unknown_enabled;
   bool explore_pose_anchored;
+  bool explore_overwrite_walls;
   int16_t explore_turn_penalty;
   uint16_t wait_scan_ticks;        /* EXPLORE P12/P3 scan-settle ticks before drive/replan */
   uint16_t obstacle_confirm_ticks; /* EXPLORE P2 final-wp wall confirmations before marking */

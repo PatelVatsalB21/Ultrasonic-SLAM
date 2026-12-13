@@ -1,0 +1,214 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://ros.org/wiki/xacro" name="ultra_robot">
+
+  <material name="gray"><color rgba="0.6 0.6 0.6 1"/></material>
+  <material name="black"><color rgba="0.1 0.1 0.1 1"/></material>
+  <material name="red"><color rgba="0.8 0.0 0.0 1"/></material>
+  <material name="blue"><color rgba="0.0 0.0 0.8 1"/></material> <xacro:property name="chassis_len" value="0.30" />
+  <xacro:property name="chassis_width" value="0.20" />
+  <xacro:property name="chassis_height" value="0.10" />
+  <xacro:property name="wheel_radius" value="0.05" />
+  <xacro:property name="wheel_width" value="0.02" />
+  
+  <link name="base_footprint"/>
+
+  <joint name="base_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 0.10"/> 
+  </joint>
+
+  <link name="base_link">
+    <visual>
+      <geometry><box size="${chassis_len} ${chassis_width} ${chassis_height}"/></geometry>
+      <material name="gray"/>
+    </visual>
+    <collision>
+      <geometry><box size="${chassis_len} ${chassis_width} ${chassis_height}"/></geometry>
+    </collision>
+    <inertial>
+      <mass value="5.0"/>
+      <inertia ixx="0.02" iyy="0.02" izz="0.02" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
+  
+  <gazebo reference="base_link">
+    <material>Gazebo/Grey</material>
+  </gazebo>
+
+  <xacro:macro name="wheel" params="prefix x_pos y_pos">
+    <link name="${prefix}_wheel">
+      <visual>
+        <geometry><cylinder radius="${wheel_radius}" length="${wheel_width}"/></geometry>
+        <origin rpy="1.5708 0 0"/>
+        <material name="black"/>
+      </visual>
+      <collision>
+        <geometry><cylinder radius="${wheel_radius}" length="${wheel_width}"/></geometry>
+        <origin rpy="1.5708 0 0"/>
+      </collision>
+      <inertial>
+        <mass value="0.5"/>
+        <inertia ixx="0.001" iyy="0.001" izz="0.001" ixy="0" ixz="0" iyz="0"/>
+      </inertial>
+    </link>
+
+    <joint name="${prefix}_wheel_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="${prefix}_wheel"/>
+      <origin xyz="${x_pos} ${y_pos} -0.05"/> 
+      <axis xyz="0 1 0"/>
+    </joint>
+
+    <gazebo reference="${prefix}_wheel">
+      <mu1>1.0</mu1> <mu2>1.0</mu2> <kp>1000000.0</kp> <kd>100.0</kd>     <minDepth>0.001</minDepth> <maxVel>1.0</maxVel> <material>Gazebo/Black</material>
+    </gazebo>
+  </xacro:macro>
+
+  <!-- Rear caster wheels: same geometry but near-zero LATERAL friction (mu2~0)
+       so they roll freely in any direction without fighting the driven front pair.
+       This prevents the 4-wheel overconstrained kinematic arcing seen in Gazebo ODE:
+       when all 4 wheels are actively driven at equal velocity, the rigid-body
+       constraints are overconstrained (3 independent axles for a 2-DOF planar motion);
+       the ODE solver generates asymmetric reaction forces producing a net yaw torque
+       that accelerates over time, causing the characteristic "1.8->3.8 deg/s" drift.
+       Solution: make rear wheels passive casters (no diff_drive control, mu2~=0). -->
+  <xacro:macro name="caster_wheel" params="prefix x_pos y_pos">
+    <link name="${prefix}_wheel">
+      <visual>
+        <geometry><cylinder radius="${wheel_radius}" length="${wheel_width}"/></geometry>
+        <origin rpy="1.5708 0 0"/>
+        <material name="black"/>
+      </visual>
+      <collision>
+        <geometry><cylinder radius="${wheel_radius}" length="${wheel_width}"/></geometry>
+        <origin rpy="1.5708 0 0"/>
+      </collision>
+      <inertial>
+        <mass value="0.5"/>
+        <inertia ixx="0.001" iyy="0.001" izz="0.001" ixy="0" ixz="0" iyz="0"/>
+      </inertial>
+    </link>
+
+    <joint name="${prefix}_wheel_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="${prefix}_wheel"/>
+      <origin xyz="${x_pos} ${y_pos} -0.05"/>
+      <axis xyz="0 1 0"/>
+    </joint>
+
+    <gazebo reference="${prefix}_wheel">
+      <!-- mu1 and mu2 extremely low: casters must act as frictionless pucks. 
+           If mu1 is high, Gazebo ODE friction cone coupling causes the robot to 
+           translate forward instead of spinning in place when commanded to yaw. -->
+      <mu1>0.001</mu1> <mu2>0.001</mu2> <kp>1000000.0</kp> <kd>100.0</kd>
+      <minDepth>0.001</minDepth> <maxVel>1.0</maxVel> <material>Gazebo/Black</material>
+    </gazebo>
+  </xacro:macro>
+
+  <!-- Driven wheels at chassis center (x=0.0) so in-place turns pivot around base_link. -->
+  <xacro:wheel prefix="center_left"  x_pos="0.0" y_pos="0.12"/>
+  <xacro:wheel prefix="center_right" x_pos="0.0" y_pos="-0.12"/>
+  <!-- Front & rear passive casters: low friction pucks to prevent pitching/toppling
+       without resisting rotation or causing ODE kinematic runaway. -->
+  <xacro:caster_wheel prefix="front_left"  x_pos="0.11"  y_pos="0.12"/>
+  <xacro:caster_wheel prefix="front_right" x_pos="0.11"  y_pos="-0.12"/>
+  <xacro:caster_wheel prefix="rear_left"   x_pos="-0.11" y_pos="0.12"/>
+  <xacro:caster_wheel prefix="rear_right"  x_pos="-0.11" y_pos="-0.12"/>
+
+  <gazebo>
+        <plugin name="diff_drive" filename="libgazebo_ros_diff_drive.so">
+            <ros>
+                <namespace>/</namespace>
+                <remapping>cmd_vel:=cmd_vel</remapping>
+                <remapping>odom:=odom</remapping>
+            </ros>
+            <update_rate>50.0</update_rate>
+            <!-- Only 1 pair: center wheels only. Front/rear wheels are passive casters. -->
+            <num_wheel_pairs>1</num_wheel_pairs>
+
+            <left_joint>center_left_wheel_joint</left_joint>
+            <right_joint>center_right_wheel_joint</right_joint>
+
+            <wheel_separation>0.24</wheel_separation>
+            <wheel_diameter>0.10</wheel_diameter>
+            <!-- Raised torque: 2WD-only setup needs more authority for in-place
+                 turns. With torque=20 the CCW NEXT_ROW 90° turn took ~50s because
+                 the rear casters and wall contact resisted rotation. 100 Nm gives
+                 fast, clean spins without affecting straight-line drive accuracy. -->
+            <max_wheel_torque>100</max_wheel_torque>
+            <max_wheel_acceleration>3.0</max_wheel_acceleration>
+            <publish_odom>true</publish_odom>
+            <publish_odom_tf>true</publish_odom_tf>
+            <odometry_frame>odom</odometry_frame>
+            <robot_base_frame>base_footprint</robot_base_frame>
+        </plugin>
+    </gazebo>
+  
+  <xacro:macro name="ultrasonic_sensor" params="name x y yaw">
+    <link name="${name}_link">
+      <visual><geometry><box size="0.02 0.02 0.02"/></geometry><material name="red"/></visual>
+      <collision><geometry><box size="0.02 0.02 0.02"/></geometry></collision>
+      <inertial><mass value="0.01"/><inertia ixx="0.0001" iyy="0.0001" izz="0.0001" ixy="0" ixz="0" iyz="0"/></inertial>
+    </link>
+
+    <joint name="${name}_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="${name}_link"/>
+      <origin xyz="${x} ${y} 0.06" rpy="0 0 ${yaw}"/>
+    </joint>
+
+    <gazebo reference="${name}_link">
+      <sensor name="${name}_sensor" type="ray">
+        <update_rate>20</update_rate>
+        <visualize>true</visualize>
+        <ray>
+          <scan>
+            <horizontal>
+              <samples>5</samples>
+              <min_angle>-0.15</min_angle> <max_angle>0.15</max_angle>
+            </horizontal>
+            <vertical><samples>1</samples><min_angle>0</min_angle><max_angle>0</max_angle></vertical>
+          </scan>
+          <range><min>0.02</min><max>4.0</max><resolution>0.01</resolution></range>
+        </ray>
+        <plugin name="${name}_plugin" filename="libgazebo_ros_ray_sensor.so">
+          <ros>
+            <namespace>/us</namespace>
+            <remapping>~/out:=${name}</remapping> 
+          </ros>
+          <output_type>sensor_msgs/LaserScan</output_type> <frame_name>${name}_link</frame_name>
+        </plugin>
+      </sensor>
+    </gazebo>
+  </xacro:macro>
+
+  <link name="imu_link">
+    <visual><geometry><box size="0.02 0.02 0.005"/></geometry><material name="blue"/></visual>
+    <inertial><mass value="0.001"/><inertia ixx="0.000001" ixy="0" ixz="0" iyy="0.000001" iyz="0" izz="0.000001"/></inertial>
+  </link>
+  
+  <joint name="imu_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="imu_link"/>
+    <origin xyz="0 0 0.06"/>
+  </joint>
+  
+  <gazebo reference="imu_link">
+    <sensor name="imu_sensor" type="imu">
+      <always_on>true</always_on>
+      <update_rate>50</update_rate>
+      <plugin filename="libgazebo_ros_imu_sensor.so" name="imu_plugin">
+        <ros><remapping>~/out:=imu</remapping></ros>
+        <initial_orientation_as_reference>false</initial_orientation_as_reference>
+      </plugin>
+    </sensor>
+  </gazebo>
+
+  <xacro:ultrasonic_sensor name="front"       x="0.15"  y="0.0"   yaw="0.0"/>
+  <xacro:ultrasonic_sensor name="front_left"  x="0.14"  y="0.08"  yaw="0.785"/>
+  <xacro:ultrasonic_sensor name="front_right" x="0.14"  y="-0.08" yaw="-0.785"/>
+  <xacro:ultrasonic_sensor name="left"        x="-0.05"   y="0.11"  yaw="1.5708"/>
+  <xacro:ultrasonic_sensor name="right"       x="-0.05"   y="-0.11" yaw="-1.5708"/>
+
+</robot>
