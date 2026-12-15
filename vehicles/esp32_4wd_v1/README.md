@@ -1,219 +1,136 @@
-# `embedded/` — ESP32 port of the Ultrasonic-SLAM core
+# ESP32 4WD Reference Vehicle (`vehicles/esp32_4wd_v1`)
 
-This tree is the **ROS-free, ESP32-targeted** port of the algorithms that live in
-`src/ultra_map_sim/src/ultra_mapper.hpp` and `ultra_nav.hpp`. It is built and driven
-**without ROS or Gazebo**.
+Production hardware adapter and firmware for running [`core/`](../../core/) on a **4-wheel-drive 12V skid-steer ESP32 robot**—no ROS or Gazebo required.
 
-> Read the design first: `docs/09` (feasibility + HAL/data contract), `docs/10` (phased
-> plan), `docs/13` (drift suite — ported as baseline), `docs/15` (optimization rules).
-> This README is the map of the code; those docs are the *why*.
+<p align="center">
+  <img src="car_layout.jpg" alt="ESP32 4WD Reference Car Physical and Electrical Layout" width="880"/>
+</p>
 
-## Layout (PlatformIO project)
+---
 
-```
-embedded/
-├── platformio.ini        # 2 envs: `native` (host harness) + `esp32dev` (firmware)
-├── core/                 # the algorithm core — NO rclcpp, NO Arduino, NO WiFi, NO STL containers
-│   ├── ultra_types.h     # enums + constants: modes, sensor IDs, cell values, sentinels
-│   ├── ultra_config.h    # ultra_config_t — every tunable (mirrors params.yaml / nav_params.yaml)
-│   ├── ultra_hal.h       # ultra_hal_t — the user-supplied sensor/motor callbacks (engineering units)
-│   ├── ultra_status.h    # ultra_status_t — what the web/debug layer reads each tick
-│   └── ultra_api.h       # the extern "C" public API (ultra_begin/update/...)
-│                         # (.c/.cpp implementations are added as the extraction proceeds)
-├── src/
-│   ├── host_main.cpp     # `native` env entry — scripted-world driver + map dump (?/./#)
-│   └── firmware_main.cpp # `esp32dev` env entry — Arduino setup()/loop(), non-blocking tick
-└── host_sim/             # CMake FALLBACK only (builds the same ../src/host_main.cpp)
-    └── CMakeLists.txt
-```
+## 1. Hardware Bill of Materials
 
-Target board: **38-pin classic ESP32** (dual-core, WiFi+BT) → `board = esp32dev`.
-
-## The two hard rules (see `docs/15` §0)
-
-1. **The `core/` never includes ROS, Arduino, WiFi, or STL containers.** It consumes
-   engineering units via `ultra_hal_t` and produces grid writes + a velocity command.
-   If the core ever needs `#include <WiFi.h>` or `<vector>`, the design is wrong — push it
-   to the adapter (ESP32 sketch) or use a fixed buffer.
-2. **The ROS sim is the golden reference.** Every piece extracted into `core/` is proven
-   behaviour-identical to the sim via the `host_sim` harness (map-diff + decision-trace +
-   float/double + zero-alloc gates — `docs/15` §2). Nothing is kept unverified.
-
-## Status
-
-**Scaffolding only (2026-06-26).** The interface headers and harness skeleton exist and
-should compile; **no algorithm logic has been ported yet.** Extraction order (per `docs/10`
-Phase 1): grid + pose/lattice math → sensor reduction → state machine → drift suite →
-Dijkstra (nav). Each step lands behind these interfaces and is harness-verified.
-
-## Building
-
-**PlatformIO (primary)** — open `embedded/` in VS Code with the PlatformIO extension:
-```sh
-pio run -e native -t exec     # build + run the host harness (verification loop)
-pio run -e esp32dev           # build the ESP32 firmware
-pio run -e esp32dev -t upload # flash the 38-pin ESP32
-```
-
-**CMake (fallback, no PlatformIO needed)** — any box with CMake + a C++17 compiler:
-```sh
-cd embedded/host_sim
-cmake -B build && cmake --build build
-./build/ultra_host_sim        # currently prints a scaffold self-check
-```
-Both build the same `src/host_main.cpp`. No ROS / Gazebo required — that is the point.
-
-
-## IMU selection and current car wiring (2026-10-31)
-
-The production firmware is `src/firmware_main.cpp`. `USE_SPI_GYRO=0` (default)
-keeps the existing MPU6050 software I2C driver and its bus recovery. Set
-`USE_SPI_GYRO=1` to use a **BMI323** on primary 4-wire hardware SPI:
-
-```sh
-pio run -e esp32dev       # MPU6050, software I2C
-pio run -e esp32dev_spi   # BMI323, hardware SPI; adds -D USE_SPI_GYRO=1
-```
-
-Both builds use the same GPIO allocation. The previous unused SPI placeholder
-assigned CS to GPIO25, conflicting with the left encoder. **CS is now GPIO33**;
-GPIO25 stays the left encoder. No existing production-car wire needs moving for
-I2C operation. Reserve GPIO26 and GPIO33 now for the future SPI sensor. Explicit
-SPI routing avoids default VSPI GPIO18/19/23, already used by sonar/PCA9685.
-
-| ESP32 GPIO | MPU6050 (I2C build) | BMI323 (SPI build) |
+| Qty | Component | Role in Vehicle |
 | --- | --- | --- |
-| 21 | SCL | SCK / SCX (clock) |
-| 22 | SDA | MOSI / SDX (sensor data input) |
-| 26 | Reserved, unconnected | MISO / SDO (sensor data output) |
-| 33 | Reserved, unconnected | CS / CSB (active low) |
-| 3V3 | Module supply compatible with 3.3 V | ESP32 3V3 → board 3V3 (recommended) |
-| GND | GND; AD0 to GND for address 0x68 | GND |
+| **1×** | **38-pin ESP32 DevKit (`esp32dev`)** | Dual-core MCU running `core/` at 20 Hz (Core 1) + Wi-Fi/WebSocket console (Core 0) |
+| **2×** | **DRV8871 H-Bridge Motor Drivers** | Dual-channel motor drive (Left pair & Right pair; upgraded from earlier L298N modules) |
+| **1×** | **PCA9685 (16-ch I2C PWM Expander)** | Isolates motor PWM generation onto a dedicated secondary I2C bus (`Wire1`, `0x40`, `1000 Hz`) |
+| **1×** | **BMI323 IMU** *(or MPU6050)* | 3-axis gyro yaw tracking (`USE_SPI_GYRO=1` for BMI323 SPI; `0` for MPU6050 I2C) |
+| **5×** | **HC-SR04 Ultrasonic Sensors** | Fixed 5-sensor ring (`0°`, `+45°`, `-45°`, `+90°`, `-90°`) polled round-robin |
+| **2×** | **5V ↔ 3.3V Logic Level Shifters** | Steps down 5V `HC-SR04` `ECHO` signals safely to 3.3V ESP32 GPIOs |
+| **2×** | **LM393 IR Speed Encoders** | Wheel rotation sensing (Left on `GPIO25` active; Right on `GPIO32` disconnected via `ENC_SINGLE_SIDE=1`) |
+| **1×** | **MP1584 DC-DC Buck Converter** | Regulates 3S Li-Ion battery down to clean 5V for ESP32, ultrasonic sensors, and logic |
+| **4×** | **12V Metal-Gear DC Motors** | 4WD skid-steer drivetrain powered directly from the 12V battery rail via DRV8871 |
+| **1×** | **3S 18650 Li-Ion Battery Pack + SPST Switch** | Main unregulated ~11.1–12.6V power source |
 
-For the 7Semi header specifically, `VIN` may instead be connected to the ESP32
-5 V/VIN rail, because the board listing specifies a 3.6–5 V input. In that
-alternative wiring leave the board `3V3` pin unconnected. Do not power both
-`VIN` and `3V3`, and never connect 5 V to `3V3`. The SPI signal pins remain
-3.3 V logic; verify the breakout is populated as the 7Semi regulated board
-before using VIN.
+> **Single-Encoder Configuration (`ENC_SINGLE_SIDE = 1`):** On the current car, only the **left encoder (`GPIO25`)** is wired; the right encoder (`GPIO32`) is physically disconnected. Leaving `ENC_SINGLE_SIDE=1` prevents floating-pin EMI on `GPIO32` from inflating odometry, and `hal_read_odom_m()` ignores encoder pulses during in-place turns (`g_drive_sign == 0`).
 
-The header labels `IT1`/`IT2` are interrupt outputs (`INT1`/`INT2`). They are
-not required by the current polling driver and should remain unconnected:
+---
 
-| BMI323 header | ESP32 GPIO | Current use |
+## 2. Platform & Build Details (PlatformIO)
+
+Built with **PlatformIO** (`framework = arduino`, `board = esp32dev`). Configuration lives in [`platformio.ini`](platformio.ini) and pulls [`core/`](../../core/) via [`scripts/add_core_src.py`](scripts/add_core_src.py).
+
+### Available Environments
+
+| Env | Target | Command |
 | --- | --- | --- |
-| INT1 / IT1 | NC | Reserved for a future data-ready interrupt |
-| INT2 / IT2 | NC | Reserved for a future interrupt |
+| `esp32dev_spi` | ESP32 + **BMI323 (Hardware SPI)** | `pio run -e esp32dev_spi -t upload` |
+| `esp32dev` | ESP32 + **MPU6050 (Software I2C, default)** | `pio run -e esp32dev -t upload` |
+| `native` | Desktop host test harness (`environments/host_sim`) | `pio run -e native -t exec` |
 
-`SDO` is required in four-wire SPI and is the sensor-to-controller data line:
-connect BMI323 `SDO` / `MISO` to ESP32 **GPIO26**. The firmware already routes
-GPIO26 as `IMU_SPI_MISO`; it is not optional and no driver change is required.
+Upload the LittleFS Web Console (`data/index.html`, `app.js`, `style.css`):
 
-### SPI wiring noise checklist
-
-Use short connections and keep the IMU and its wires away from L298N modules,
-motor leads, the PCA9685, DC/DC converters, and ultrasonic wiring. Mount the
-IMU firmly to the chassis, near its rotation centre if practical; loose mounts
-and chassis flex appear as real gyro motion.
-
-For a cable longer than roughly 10–15 cm, use twisted pairs with **ground as
-the mate for each signal**, rather than twisting two SPI signals together:
-
-| Twisted pair | Notes |
-| --- | --- |
-| 3V3 – GND | Supply pair; preferred power connection for this breakout |
-| SCL/SCK (GPIO21) – GND | Most important signal pair |
-| SDA/MOSI (GPIO22) – GND | Use a separate ground conductor if available |
-| SDO/MISO (GPIO26) – GND | Use a separate ground conductor if available |
-| CS (GPIO33) – GND | Use a separate ground conductor if available |
-
-CAT5/CAT6 is practical: dedicate one pair to 3V3/GND and the remaining pairs
-to SCK/GND, MOSI/GND, and MISO/GND; keep CS short beside a ground. For a long
-harness, use shielded cable with the shield connected to ground at the ESP32
-end only. Do not use the motor supply return as the sensor ground path: return
-the IMU ground to the ESP32 power-entry/star-ground area.
-
-Add a **100 nF ceramic capacitor and 4.7–10 uF ceramic bulk capacitor** between
-the breakout `3V3` and `GND`, physically at the board header, if the existing
-board capacitors or cable placement are insufficient. Do not add capacitors from
-SCK, MOSI, MISO, or CS to ground: they round SPI edges and can cause failures.
-Keep 100 nF capacitors directly across each brushed motor's terminals, use the
-motor driver's recommended supply bulk capacitance, and twist each motor's two
-power leads.
-
-SPI uses push-pull signals, so do **not** fit I2C-style pull-ups on SCK, MOSI,
-or MISO. Fit one optional **10 kOhm pull-up from CS to 3V3** near the BMI323 so
-it stays deselected while the ESP32 reboots. Do not add a pull-up/pull-down to
-MISO. For ringing on a wired harness, fit **33 Ohm series resistors** close to
-the ESP32 on SCK, MOSI, and CS; use 22–47 Ohm as the tuning range. Do not fit
-them by default on a short (<10 cm) connection. MISO normally needs none; if a
-scope shows a MISO reflection, add 22–33 Ohm at the BMI323 end.
-
-The firmware runs SPI at 1 MHz, far below the breakout's stated 10 MHz maximum.
-For diagnosis of a long or noisy harness, rebuild with `-D IMU_SPI_HZ=500000`;
-retain the lowest rate that is reliable. The BMI323 is configured for a 100 Hz
-gyro output rate and ODR/4 bandwidth. Keep the car still for boot calibration,
-then repeat the 90-degree turn test after changing wiring.
-
-Use one IMU at a time: disconnect the MPU6050 before using SPI on the shared
-21/22 wires. MPU6050 SDA/SCL need external pull-ups to **3.3 V** (often already
-on the breakout). Do not use pull-ups to 5 V. BMI323 SPI needs no I2C pull-ups;
-remove any breakout jumper that hard-ties CS high. A 10 kOhm CS pull-up to 3.3 V
-keeps the sensor deselected during ESP32 boot. Leave BMI323 INT1/INT2 unused;
-use the breakout's SCK/MOSI/MISO/CS pins, not its Qwiic connector.
-Use short wiring, common ground, and local supply decoupling (100 nF near the
-sensor; follow the breakout manufacturer's supply requirements).
-
-Other production-car connections, identical in both builds:
-
-| Function | ESP32 GPIO |
-| --- | --- |
-| PCA9685 SDA / SCL (separate motor I2C bus) | 19 / 23 |
-| Left / right encoder OUT | 25 / 32 |
-| Sonar TRIG: front, front-left, front-right, left, right | 4, 5, 16, 17, 18 |
-| Sonar ECHO: same order | 36, 39, 34, 35, 27 |
-
-HC-SR04 ECHO outputs require division/level shifting to 3.3 V. GPIO36/39/34/35
-are input-only. Motor control stays on PCA9685 channels defined in the firmware.
-The old root-level pin-map document and `updated_esp_32_car_tester_final_pinmap.ino`
-are historical direct-motor tester wiring, **not this production wiring**; that
-standalone tester is excluded by PlatformIO and still MPU6050-only.
-
-### SPI behavior and bring-up
-
-The BMI323 driver uses Arduino hardware SPI at 1 MHz, mode 0, MSB first, with
-explicit transaction/CS boundaries. The device also accepts mode 3, but mode 0
-is used consistently for the ESP32. BMI323 SPI reads are 16-bit little-endian
-and require a dummy byte; the driver performs the required initial dummy read
-after power-up and after every soft reset. It verifies chip ID 0x0043, configures
-the gyroscope for 100 Hz, +/-250 dps, high-performance mode, ODR/4 bandwidth,
-and converts gyro Z at 131.072 LSB per degree/s. Accelerometer/FIFO are unused.
-Configuration/error and gyro-data-ready checks prevent integration of invalid
-samples; BMI323's 0x8000 invalid-data word is rejected. Repeated raw values are
-valid at rest and are not treated as a fault. Failed/unready reads return NAN to
-the existing yaw hold/turn-failure logic. A detected configuration loss requires
-reinitialization (the existing loop-freeze recovery reinitializes the selected
-IMU); SPI has no CRC or ACK, so it cannot detect every corrupted sample.
-
-SPI is master-clocked and has no slave-held SCL/ACK wait, so the MPU6050's I2C
-bus-stuck workaround is unnecessary for this connection. It does not eliminate
-power/EMI faults, software/peripheral failures, or task stalls. The existing motor
-watchdog remains enabled; the PCA9685 still uses its own hardware I2C timeout.
-Register and electrical reference: [Bosch BMI323 datasheet, BST-BMI323-DS000](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bmi323-ds000.pdf).
-
-Before driving, keep the car still during boot calibration, verify the selected
-IMU initializes, then rotate the chassis counterclockwise and confirm positive
-yaw. Adjust `GYRO_Z_SIGN` if the new board is mounted differently. Validate bias,
-90-degree turns, unplugged sensor behavior, and motor-noise performance on the
-actual car; compilation cannot establish electrical reliability.
-
-Driver regression checks (desktop Python + g++):
-
-```sh
-python tests/check_spi_driver.py
+```bash
+pio run -e esp32dev -t uploadfs
 ```
 
-These run the production SPI code against a register-level fake and cover wrong
-identity, reset timeout, configuration loss, data readiness, byte order/sign/scale,
-legitimate repeated samples, and saturation of the consecutive-failure counter.
-They supplement the two firmware builds; they do not simulate electrical faults.
+### Key Platform Flags & Dependencies
+- **C++17 Required:** `build_unflags = -std=gnu++11` + `-std=gnu++17` (Arduino-ESP32 defaults to C++11, while `core/` requires C++17).
+- **Dual-Core Isolation:** `-D CONFIG_ASYNC_TCP_RUNNING_CORE=0` pins AsyncTCP / WebSocket traffic to Core 0 so Wi-Fi never stalls the 20 Hz SLAM loop on Core 1.
+- **Libraries (`lib_deps`):**
+  - `bblanchon/ArduinoJson @ ^7` (config & WebSocket telemetry)
+  - `mathieucarbou/ESPAsyncWebServer @ ^3` (HTTP + WebSocket + LittleFS + OTA)
+  - `adafruit/Adafruit PWM Servo Driver Library @ ^3` (PCA9685 driver)
+- **Compile-Time Feature Switches:**
+  - `USE_SPI_GYRO` (`0` = MPU6050 I2C, `1` = BMI323 SPI)
+  - `USE_TILT_COMP_GYRO` (`1` = 3-axis tilt-compensated yaw, `0` = legacy Z-only)
+  - `ENC_SINGLE_SIDE` (`1` = left encoder only, `0` = dual encoders)
+  - `ULTRA_ENABLE_WIFI` (`1` = SoftAP + Web UI enabled; set `0` for serial-only builds to save ~250 KB flash & ~40 KB RAM)
+  - `IMU_SPI_HZ` (`1000000UL` default; lower to `500000` for noisy harnesses)
+
+---
+
+## 3. Firmware Architecture ([`src/firmware_main.cpp`](src/firmware_main.cpp))
+
+The firmware implements [`ultra_hal_t`](../../core/include/ultra_hal.h) and ticks `ultra_update()` every `ULTRA_TIMER_MS` (`50 ms` / `20 Hz`):
+
+1. **Non-Blocking Round-Robin Ultrasonic Sensing:** Pings one `HC-SR04` per tick (echo captured via ISR) so 5 sensors never block the 50 ms loop. Returns `ULTRA_RANGE_OPEN_M` / `ULTRA_RANGE_WALL_M` sentinels.
+2. **IMU & Cooperative Bias Recalibration:**
+   - Initializes the selected IMU (`BMI323` at `100 Hz`, `±250 dps`, ODR/4 bandwidth, chip ID `0x0043`, or `MPU6050`) and performs stationary boot bias calibration.
+   - Supports 3-axis tilt compensation (`USE_TILT_COMP_GYRO=1`) and periodic in-mission gyro bias recalibration using `ultra_request_pause()` → waits for motionless encoders & quiet gyro (`< 0.015 rad/s`) → 600 ms bias sampling → `ultra_resume()` with zero odometry loss.
+3. **PCA9685 + DRV8871 Motor Mixing & Per-Motor Calibration:**
+   - Converts `{linear_mps, angular_radps}` into per-motor 8-bit PWM magnitudes mapped through individual `[min_pwm, max_pwm]` transfer curves, additive trims, startup hold-off delays (`motor_*_start_delay_ms`), and early-cut coast delays (`motor_*_stop_delay_ms`).
+   - All tuned curves and calibration constants persist across reboots in ESP32 NVS (`Preferences`).
+4. **Wi-Fi SoftAP, Web Console & OTA:**
+   - Hosts SoftAP **`UltraSLAM`** (password `ultraslam`) serving the 4-tab LittleFS dashboard (`data/`) over HTTP + WebSocket (`/ws`).
+   - Supports wireless OTA updates via `POST /update` for both `firmware.bin` and `littlefs.bin`.
+
+---
+
+## 4. GPIO & Bus Pinout
+
+### Ultrasonic Sensors (`5× HC-SR04`)
+| Role | Angle | `TRIG` GPIO | `ECHO` GPIO *(3.3V via Level Shifter)* |
+| --- | --- | --- | --- |
+| `US_FRONT` | `0°` | `4` | `36` *(input-only)* |
+| `US_FRONT_LEFT` | `+45°` | `5` | `39` *(input-only)* |
+| `US_FRONT_RIGHT` | `-45°` | `16` | `34` *(input-only)* |
+| `US_LEFT` | `+90°` | `17` | `35` *(input-only)* |
+| `US_RIGHT` | `-90°` | `18` | `27` |
+
+### IMU Bus (`GPIO21/22/26/33`)
+| ESP32 GPIO | BMI323 (`esp32dev_spi`) | MPU6050 (`esp32dev`) | Notes |
+| --- | --- | --- | --- |
+| `21` | `SCK` / `SCX` | `SCL` | Shared clock line (connect one IMU at a time) |
+| `22` | `MOSI` / `SDX` | `SDA` | Shared data line |
+| `26` | `MISO` / `SDO` | Reserved (NC) | Required in 4-wire SPI |
+| `33` | `CS` / `CSB` | Reserved (NC) | Active-low chip select (optional 10 kΩ pull-up to 3.3V) |
+| `3V3` / `GND` | `3V3` / `GND` | `3V3` / `GND` | Keep `BMI323` `IT1`/`IT2` unconnected |
+
+### Motor Expander (`PCA9685` on Secondary `Wire1`) & Encoders
+| Function | ESP32 GPIO | Details |
+| --- | --- | --- |
+| `PCA_SDA` / `PCA_SCL` | `19` / `23` | `Wire1` dedicated to `PCA9685` (`0x40`, `1000 Hz`) |
+| `SPEED_LEFT` | `25` | Active left `LM393` encoder ISR |
+| `SPEED_RIGHT` | `32` | Disconnected when `ENC_SINGLE_SIDE=1` |
+
+#### PCA9685 → Dual `DRV8871` Channel Map
+| Motor | `IN1` (FWD PWM) | `IN2` (REV PWM) |
+| --- | --- | --- |
+| Front-Left (`L1`) | `CH1` | `CH0` |
+| Rear-Left (`L1`) | `CH2` | `CH3` |
+| Rear-Right (`L2`) | `CH4` | `CH5` |
+| Front-Right (`L2`) | `CH7` | `CH6` |
+
+*(DRV8871 uses 2 PWM inputs per motor: `IN1=PWM, IN2=0` forward; `IN1=0, IN2=PWM` reverse; `0, 0` coast; `4095, 4095` brake. Legacy `CH8–CH11` ENA/ENB channels are silenced to `0`.)*
+
+---
+
+## 5. Electrical & Noise Hygiene Checklist
+
+- **Power Isolation:** Run `12V` battery power directly to the `DRV8871` motor drivers and `MP1584` buck input; feed regulated `5V` from `MP1584` to the ESP32 `5V/VIN`, `HC-SR04`, and logic HV rails. Return sensor/IMU grounds cleanly to the ESP32 star-ground, not through high-current motor returns.
+- **Decoupling & Motor Suppression:** Keep `100 nF` ceramic capacitors across each brushed motor's terminals, twist motor power leads, and place `100 nF` + `4.7–10 µF` decoupling close to the IMU supply pins.
+- **SPI Harness (`BMI323`):** Keep IMU wires short and away from motor leads/buck converters/sonar wiring. Do **not** put I2C pull-ups or ground capacitors on `SCK`/`MOSI`/`MISO`. If using cables >10–15 cm, pair each SPI signal with a dedicated ground conductor.
+- **Bring-up Verification:** Keep the car still at boot for gyro bias calibration, rotate **CCW** and verify yaw increases (`GYRO_Z_SIGN = +1.0f`), then verify 90° turns and calibration primitives from the Web Console before mapping.
+
+> **Historical Note:** [`updated_esp_32_car_tester_final_pinmap.ino`](updated_esp_32_car_tester_final_pinmap.ino) in this folder is an older direct-motor tester sketch excluded from PlatformIO builds and does not reflect the `PCA9685 + DRV8871` production wiring above.
+
+---
+
+## Related Documentation
+
+- [Main Repository README](../../README.md)
+- [Calibration Guide](../../docs/calibration.md)
+- [Application Note & C API Reference](../../docs/api-reference.md)
+- [Configuration Reference (`ultra_config_t`)](../../docs/config-reference.md)
