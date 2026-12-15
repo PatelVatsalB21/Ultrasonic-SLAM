@@ -836,8 +836,8 @@ static bool pcaI2C_install(bool force = false) {
 
   const i2c_config_t conf = {
     .mode             = I2C_MODE_MASTER,
-    .sda_io_num       = PCA_SDA,
-    .scl_io_num       = PCA_SCL,
+    .sda_io_num       = (gpio_num_t)PCA_SDA,
+    .scl_io_num       = (gpio_num_t)PCA_SCL,
     .sda_pullup_en    = GPIO_PULLUP_ENABLE,
     .scl_pullup_en    = GPIO_PULLUP_ENABLE,
     .master           = { .clk_speed = 50000 },
