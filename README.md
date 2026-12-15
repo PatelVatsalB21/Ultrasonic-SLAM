@@ -1,13 +1,13 @@
 # Ultrasonic-SLAM
 
-**Indoor mapping and autonomous navigation without LiDAR or cameras — replacing a \$100+ laser scanner with 5 low-cost ultrasonic sensors inside a deterministic, hardware-agnostic C/C++ SLAM core.**
+**Lightweight indoor mapping and autonomous navigation without LiDAR or cameras — replacing expensive, compute-heavy laser scanners with 5 fixed ultrasonic sensors inside a deterministic, hardware-agnostic C/C++ SLAM core.**
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Core](https://img.shields.io/badge/Core-C%2B%2B17%20%2F%20C%20ABI-informational)](core/include/ultra_api.h)
 [![Version](https://img.shields.io/badge/Version-0.1.0-orange)](core/include/ultra_api.h)
 [![Targets](https://img.shields.io/badge/Targets-Embedded%20MCU%20%7C%20ROS%202%20Humble%20%7C%20Desktop%20Sim-brightgreen)](#quick-start)
 
-> **Demo:** [Watch Mapping & Navigation Preview (`merged_mapping_preview.mp4`)](docs/media/merged_mapping_preview.mp4)
+https://github.com/user-attachments/assets/c43ed7b3-865a-431b-b2ee-6e76a4734f22
 
 <p align="center">
   <img src="docs/media/concept_lidar_vs_ultrasonic.jpg" alt="Ultrasonic-SLAM: Replacing LiDAR with 5 Ultrasonic Sensors" width="860"/>
@@ -17,11 +17,11 @@
 
 ## Why Ultrasonic-SLAM?
 
-Every differential-drive or skid-steer indoor robot already needs wheel odometry and an IMU for basic motion control. The expensive bottleneck in classical SLAM is the **rangefinder**—typically a \$100+ spinning LiDAR or depth camera paired with a Linux SBC to process dense point clouds.
+Every differential-drive or skid-steer indoor robot already relies on wheel odometry and an IMU for basic motion control. The primary hardware and compute bottleneck in classical SLAM is the **rangefinder**—typically an expensive spinning LiDAR or depth camera requiring heavy processing power and a Linux-class SBC to ingest and scan-match dense point clouds.
 
 **Ultrasonic-SLAM replaces the LiDAR core—not your robot's drivetrain:**
 
-- **5 Ultrasonic Sensors (`~1 USD` each) instead of LiDAR:** Uses five fixed sensors at `0°`, `±45°`, and `±90°` combined with standard IMU heading and wheel odometry.
+- **Lightweight Ultrasonic Sensing instead of LiDAR:** Replaces compute-intensive laser scanners with five fixed ultrasonic sensors (`0°`, `±45°`, and `±90°`) paired with standard IMU heading and wheel odometry, keeping compute requirements minimal.
 - **Runs on Bare-Metal MCUs *and* ROS 2:** Written in dependency-free C++17 behind a clean `extern "C"` API ([`ultra_api.h`](core/include/ultra_api.h)). Zero Arduino, RTOS, or ROS coupling inside [`core/`](core/).
 - **Zero Dynamic Runtime Heap:** All occupancy grids (`2 bits/cell` = `4 cells/byte`) and planner buffers are allocated once on mode start and freed on stop—no `std::vector` churn during execution.
 - **Deterministic 20 Hz Loop (`50 ms`):** A single non-blocking `ultra_update()` tick drives mapping, drift compensation, obstacle avoidance, and trajectory planning.
@@ -191,8 +191,6 @@ Seven multi-corridor and obstacle room topologies validated across mapping and n
 ```
 
 </details>
-
-> **Tip for showcasing videos:** Convert `.mkv` clips to lightweight speed-up `.gif` or `<10 MB` `.mp4` with `ffmpeg` (`ffmpeg -i input.mkv -vf "setpts=0.2*PTS,scale=800:-2" -c:v libx264 -crf 28 -an out.mp4`) and embed them here via GitHub release assets or drag-and-drop issue attachments.
 
 ---
 
