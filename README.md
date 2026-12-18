@@ -12,7 +12,7 @@
 </p>
 
 
-> **Demo:** [Watch Mapping & Navigation Preview
+> **Demo:** Watch Mapping & Navigation Preview
 
 https://github.com/user-attachments/assets/17bd1d5e-b5d5-45e2-bd2e-a8b63bc66919
 
