@@ -159,13 +159,13 @@ int main() {
     static float g_yaw = 0.0f;
     static float g_odom = 0.0f;
     ultra_hal_t hal{};
-    hal.read_distance_m = [](ultra_sensor_id_t id) { return g_ranges[id]; };
-    hal.read_yaw_rad = []() { return g_yaw; };
-    hal.read_odom_m = []() { return g_odom; };
-    hal.set_velocity = [](float, float) {};
-    hal.log_line = [](const char *) {};
-    hal.map_chunk = [](int32_t, int32_t, bool, int32_t, const uint8_t *) {};
-    hal.hybrid_can_send = []() { return true; };
+    hal.read_distance_m = [](void *, ultra_sensor_id_t id) { return g_ranges[id]; };
+    hal.read_yaw_rad = [](void *) { return g_yaw; };
+    hal.read_odom_m = [](void *) { return g_odom; };
+    hal.set_velocity = [](void *, float, float) {};
+    hal.log_line = [](void *, const char *) {};
+    hal.map_chunk = [](void *, int32_t, int32_t, bool, int32_t, const uint8_t *) {};
+    hal.hybrid_can_send = [](void *) { return true; };
 
     CHECK(ultra_begin(&cfg, &hal));
     CHECK(ultra_map_alloc(cfg.map_size));
@@ -226,17 +226,18 @@ int main() {
     cfg.turn_creep_vel = 0.25f;
 
     ultra_hal_t hal{};
-    hal.read_distance_m = [](ultra_sensor_id_t id) { return s_ranges[id]; };
-    hal.read_yaw_rad = []() { return s_yaw; };
-    hal.read_odom_m = []() { return s_odom; };
-    hal.set_velocity = [](float l, float a) { s_lin = l; s_ang = a; };
-    hal.log_line = [](const char *) {};
-    hal.map_chunk = [](int32_t gx, int32_t gy, bool horiz, int32_t n, const uint8_t *vals) {
-      s_cache.applyChunk(gx, gy, horiz, n, vals);
+    hal.user = &s_cache;
+    hal.read_distance_m = [](void *, ultra_sensor_id_t id) { return s_ranges[id]; };
+    hal.read_yaw_rad = [](void *) { return s_yaw; };
+    hal.read_odom_m = [](void *) { return s_odom; };
+    hal.set_velocity = [](void *, float l, float a) { s_lin = l; s_ang = a; };
+    hal.log_line = [](void *, const char *) {};
+    hal.map_chunk = [](void *u, int32_t gx, int32_t gy, bool horiz, int32_t n, const uint8_t *vals) {
+      static_cast<HybridGridCache *>(u)->applyChunk(gx, gy, horiz, n, vals);
     };
-    hal.hybrid_can_send = []() { return true; };
-    hal.region_fetch = [](int32_t gx, int32_t gy, bool horiz, int32_t n, uint8_t *out) {
-      return s_cache.fetchLine(gx, gy, horiz, n, out);
+    hal.hybrid_can_send = [](void *) { return true; };
+    hal.region_fetch = [](void *u, int32_t gx, int32_t gy, bool horiz, int32_t n, uint8_t *out) {
+      return static_cast<HybridGridCache *>(u)->fetchLine(gx, gy, horiz, n, out);
     };
 
     s_cache.begin();

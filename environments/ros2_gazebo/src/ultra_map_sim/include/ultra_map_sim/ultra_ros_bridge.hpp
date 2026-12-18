@@ -44,7 +44,6 @@ class UltraRosBridge : public rclcpp::Node {
 public:
   explicit UltraRosBridge(const rclcpp::NodeOptions &opts = rclcpp::NodeOptions())
       : Node("ultra_ros_bridge", opts) {
-    g_instance_ = this;
     ultra_config_default(&cfg_);
     declareAndLoadParameters();
     initCoreApi();
@@ -64,38 +63,35 @@ public:
     std::lock_guard<std::mutex> lk(mu_);
     ultra_nav_free();
     ultra_map_free();
-    if (g_instance_ == this) g_instance_ = nullptr;
   }
 
 private:
   /* ── Static C HAL trampolines for ultra_hal_t ────────────────────────────── */
-  static UltraRosBridge *g_instance_;
-
-  static float halReadDistanceTrampoline(ultra_sensor_id_t id) {
-    return g_instance_ ? g_instance_->halReadDistance(id) : 10.0f;
+  static float halReadDistanceTrampoline(void *user, ultra_sensor_id_t id) {
+    return user ? static_cast<UltraRosBridge *>(user)->halReadDistance(id) : 10.0f;
   }
-  static float halReadYawTrampoline(void) {
-    return g_instance_ ? g_instance_->halReadYaw() : 0.0f;
+  static float halReadYawTrampoline(void *user) {
+    return user ? static_cast<UltraRosBridge *>(user)->halReadYaw() : 0.0f;
   }
-  static float halReadOdomTrampoline(void) {
-    return g_instance_ ? g_instance_->halReadOdom() : 0.0f;
+  static float halReadOdomTrampoline(void *user) {
+    return user ? static_cast<UltraRosBridge *>(user)->halReadOdom() : 0.0f;
   }
-  static void halSetVelocityTrampoline(float lin, float ang) {
-    if (g_instance_) g_instance_->halSetVelocity(lin, ang);
+  static void halSetVelocityTrampoline(void *user, float lin, float ang) {
+    if (user) static_cast<UltraRosBridge *>(user)->halSetVelocity(lin, ang);
   }
-  static void halLogLineTrampoline(const char *line) {
-    if (g_instance_) g_instance_->halLogLine(line);
+  static void halLogLineTrampoline(void *user, const char *line) {
+    if (user) static_cast<UltraRosBridge *>(user)->halLogLine(line);
   }
-  static void halMapChunkTrampoline(int32_t gx, int32_t gy, bool horiz,
+  static void halMapChunkTrampoline(void *user, int32_t gx, int32_t gy, bool horiz,
                                     int32_t n, const uint8_t *vals) {
-    if (g_instance_) g_instance_->halMapChunk(gx, gy, horiz, n, vals);
+    if (user) static_cast<UltraRosBridge *>(user)->halMapChunk(gx, gy, horiz, n, vals);
   }
-  static bool halHybridCanSendTrampoline(void) {
-    return g_instance_ ? g_instance_->halHybridCanSend() : false;
+  static bool halHybridCanSendTrampoline(void *user) {
+    return user ? static_cast<UltraRosBridge *>(user)->halHybridCanSend() : false;
   }
-  static bool halRegionFetchTrampoline(int32_t gx, int32_t gy, bool horiz,
+  static bool halRegionFetchTrampoline(void *user, int32_t gx, int32_t gy, bool horiz,
                                        int32_t n, uint8_t *out) {
-    return g_instance_ ? g_instance_->halRegionFetch(gx, gy, horiz, n, out) : false;
+    return user ? static_cast<UltraRosBridge *>(user)->halRegionFetch(gx, gy, horiz, n, out) : false;
   }
 
   /* ── ROS Parameters ──────────────────────────────────────────────────────── */
@@ -197,6 +193,7 @@ private:
 
   void initCoreApi() {
     ultra_hal_t hal{};
+    hal.user = this;
     hal.read_distance_m = &UltraRosBridge::halReadDistanceTrampoline;
     hal.read_yaw_rad = &UltraRosBridge::halReadYawTrampoline;
     hal.read_odom_m = &UltraRosBridge::halReadOdomTrampoline;
@@ -443,7 +440,7 @@ private:
     hybrid_cache_.applyChunk(gx, gy, horiz, n, vals);
     const size_t clients = web_.wsClientCount();
     RCLCPP_INFO(get_logger(),
-                "[HYBRID] flush seq=%lu %s gx=%d gy=%d n=%d clients=%zu unacked=%zu",
+                "[HYBRID] flush seq=%lu %s gx=%d gy=%d n=%d clients=%zu unacked=%d",
                 static_cast<unsigned long>(hy_seq_), horiz ? "ROW" : "COL",
                 gx, gy, n, clients, hy_unacked_);
     if (clients == 0) return;
@@ -1392,8 +1389,6 @@ private:
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr pause_sub_;
   rclcpp::TimerBase::SharedPtr timer_;
 };
-
-UltraRosBridge *UltraRosBridge::g_instance_ = nullptr;
 
 }  // namespace ultra_ros
 

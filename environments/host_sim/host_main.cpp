@@ -1242,14 +1242,14 @@ namespace hyapi {
 static harness::SimWorld *g_world = nullptr;
 static MockServer *g_srv = nullptr;
 static float g_lin = 0.0f, g_ang = 0.0f;
-static float rd(ultra_sensor_id_t s) { return (float)g_world->range(harness::mountAngle(s)); }
-static float ry(void) { return (float)g_world->yaw; }
-static float ro(void) { return (float)g_world->odom_m; }
-static void sv(float l, float a) { g_lin = l; g_ang = a; }
-static void mc(int32_t gx, int32_t gy, bool h, int32_t n, const uint8_t *v) {
-  g_srv->flush(gx, gy, h, (int)n, v);
+static float rd(void *, ultra_sensor_id_t s) { return (float)g_world->range(harness::mountAngle(s)); }
+static float ry(void *) { return (float)g_world->yaw; }
+static float ro(void *) { return (float)g_world->odom_m; }
+static void sv(void *, float l, float a) { g_lin = l; g_ang = a; }
+static void mc(void *u, int32_t gx, int32_t gy, bool h, int32_t n, const uint8_t *v) {
+  static_cast<MockServer *>(u)->flush(gx, gy, h, (int)n, v);
 }
-static bool cs(void) { return true; } /* always room to send (no back-pressure in this test) */
+static bool cs(void *) { return true; } /* always room to send (no back-pressure in this test) */
 } // namespace hyapi
 
 static void testHybridCApi() {
@@ -1268,6 +1268,7 @@ static void testHybridCApi() {
   const std::string offline = runOffline(woff, cfg, 24);
 
   ultra_hal_t hal{};
+  hal.user = &srv;
   hal.read_distance_m = hyapi::rd;
   hal.read_yaw_rad = hyapi::ry;
   hal.read_odom_m = hyapi::ro;

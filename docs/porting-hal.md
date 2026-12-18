@@ -31,17 +31,18 @@ All **5 logical sensors** are required ([`ultra_sensor_id_t`](../core/include/ul
 
 | Callback | Units & Sign Convention | Notes |
 | --- | --- | --- |
-| `read_distance_m(sensor)` | Metres (`float`) | Non-blocking cached range for `0..4`. |
-| `read_yaw_rad(void)` | Radians in `(-π, π]`, **CCW positive** | REP-103 convention. Typically gyro-Z (or tilt-compensated gyro) fused with boot bias calibration. |
-| `read_odom_m(void)` | **Signed** metres since power-on | Increases moving forward, **decreases** in reverse. During in-place turns, forward distance should remain constant (`0` delta). |
-| `set_velocity(lin, ang)` | `lin` in `m/s`, `ang` in `rad/s` (CCW+) | Called once per tick. Map to your motor driver PWM/PID. |
+| `read_distance_m(user, sensor)` | Metres (`float`) | Non-blocking cached range for `0..4`. |
+| `read_yaw_rad(user)` | Radians in `(-π, π]`, **CCW positive** | REP-103 convention. Typically gyro-Z (or tilt-compensated gyro) fused with boot bias calibration. |
+| `read_odom_m(user)` | **Signed** metres since power-on | Increases moving forward, **decreases** in reverse. During in-place turns, forward distance should remain constant (`0` delta). |
+| `set_velocity(user, lin, ang)` | `lin` in `m/s`, `ang` in `rad/s` (CCW+) | Called once per tick. Map to your motor driver PWM/PID. |
 
 ---
 
 ## 3. Optional Callbacks
 
-- `log_line(const char *line)`: Non-blocking, non-allocating log sink (serial, ring buffer, or WebSocket).
-- `map_chunk(...)` + `hybrid_can_send()` + `region_fetch(...)`: Required only if using `ULTRA_MODE_MAP_HYBRID`.
+- `log_line(user, line)`: Non-blocking, non-allocating log sink (serial, ring buffer, or WebSocket).
+- `map_chunk(user, ...)` + `hybrid_can_send(user)` + `region_fetch(user, ...)`: Required only if using `ULTRA_MODE_MAP_HYBRID`.
+- `user`: Optional `void *` context pointer passed as the first argument to every callback above.
 
 ---
 

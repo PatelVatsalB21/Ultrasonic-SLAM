@@ -31,6 +31,15 @@ ultra_mode_t g_mode = ULTRA_MODE_IDLE;
 bool g_begun = false;
 bool g_estopped = false;
 
+/* Cached telemetry from latest ultra_update() tick for ultra_get_status(). */
+float g_last_us_m[US_COUNT] = {
+    ULTRA_RANGE_OPEN_M, ULTRA_RANGE_OPEN_M, ULTRA_RANGE_OPEN_M,
+    ULTRA_RANGE_OPEN_M, ULTRA_RANGE_OPEN_M};
+float g_last_yaw_rad = 0.0f;
+float g_last_odom_m = 0.0f;
+float g_last_cmd_lin = 0.0f;
+float g_last_cmd_ang = 0.0f;
+
 /* HYBRID session state (docs/19) */
 bool g_hybrid_on = false;
 bool g_hybrid_done = false;
@@ -56,19 +65,19 @@ bool g_nav_allocated = false;         /* true after nav auto-alloc succeeds     
 /* HybridSession flush → the user's map_chunk HAL sink (docs/19 §7). */
 void hybridFlush(void * /*ctx*/, int gx, int gy, bool horiz, int n, const uint8_t *vals) {
   if (g_hal.map_chunk)
-    g_hal.map_chunk((int32_t)gx, (int32_t)gy, horiz, (int32_t)n, vals);
+    g_hal.map_chunk(g_hal.user, (int32_t)gx, (int32_t)gy, horiz, (int32_t)n, vals);
 }
 
 /* HybridSession region-fetch → the user's region_fetch HAL source (docs/19 §5). */
 bool hybridFetch(void * /*ctx*/, int gx, int gy, bool horiz, int n, uint8_t *out) {
   return g_hal.region_fetch
-             ? g_hal.region_fetch((int32_t)gx, (int32_t)gy, horiz, (int32_t)n, out)
+             ? g_hal.region_fetch(g_hal.user, (int32_t)gx, (int32_t)gy, horiz, (int32_t)n, out)
              : false;
 }
 
 void logf(const char *msg) {
   if (g_hal.log_line)
-    g_hal.log_line(msg);
+    g_hal.log_line(g_hal.user, msg);
 }
 
 /* Free only mapper buffers (grid + explore scratch). */
@@ -333,6 +342,12 @@ bool ultra_begin(const ultra_config_t *cfg, const ultra_hal_t *hal) {
   g_hal  = *hal;
   g_mode = ULTRA_MODE_IDLE;
   g_estopped = false;
+  for (int i = 0; i < US_COUNT; ++i)
+    g_last_us_m[i] = ULTRA_RANGE_OPEN_M;
+  g_last_yaw_rad = 0.0f;
+  g_last_odom_m = 0.0f;
+  g_last_cmd_lin = 0.0f;
+  g_last_cmd_ang = 0.0f;
   g_begun = true;
   g_core.setLogCallback([](const char* msg) { logf(msg); });
   g_nav.setLogCallback([](const char* msg) { logf(msg); });
@@ -404,18 +419,24 @@ void ultra_update(void) {
   if (!g_begun)
     return;
   if (g_estopped) {
+    g_last_cmd_lin = 0.0f;
+    g_last_cmd_ang = 0.0f;
     if (g_hal.set_velocity)
-      g_hal.set_velocity(0.0f, 0.0f);
+      g_hal.set_velocity(g_hal.user, 0.0f, 0.0f);
     return;
   }
 
   /* Guard: halt if the required buffers haven't been allocated yet */
   if (g_mode == ULTRA_MODE_MAP_OFFLINE && !g_map_allocated) {
-    if (g_hal.set_velocity) g_hal.set_velocity(0.0f, 0.0f);
+    g_last_cmd_lin = 0.0f;
+    g_last_cmd_ang = 0.0f;
+    if (g_hal.set_velocity) g_hal.set_velocity(g_hal.user, 0.0f, 0.0f);
     return;
   }
   if (g_mode == ULTRA_MODE_NAV && !g_nav_allocated) {
-    if (g_hal.set_velocity) g_hal.set_velocity(0.0f, 0.0f);
+    g_last_cmd_lin = 0.0f;
+    g_last_cmd_ang = 0.0f;
+    if (g_hal.set_velocity) g_hal.set_velocity(g_hal.user, 0.0f, 0.0f);
     return;
   }
 
@@ -427,27 +448,35 @@ void ultra_update(void) {
   if (hybrid && g_hybrid.waiting()) {
     g_hybrid.retry(g_core);
     if (g_hybrid.waiting()) {
+      g_last_cmd_lin = 0.0f;
+      g_last_cmd_ang = 0.0f;
       if (g_hal.set_velocity)
-        g_hal.set_velocity(0.0f, 0.0f);
+        g_hal.set_velocity(g_hal.user, 0.0f, 0.0f);
       return;
     }
   }
 
   /* Back-pressure (docs/19 §10): pause the sweep — produce no cell we can't ship — while the
    * outbound/unacked buffer is full or the link is down. Pausing stops motion, so no new cells. */
-  if (hybrid && g_hal.hybrid_can_send && !g_hal.hybrid_can_send()) {
+  if (hybrid && g_hal.hybrid_can_send && !g_hal.hybrid_can_send(g_hal.user)) {
+    g_last_cmd_lin = 0.0f;
+    g_last_cmd_ang = 0.0f;
     if (g_hal.set_velocity)
-      g_hal.set_velocity(0.0f, 0.0f);
+      g_hal.set_velocity(g_hal.user, 0.0f, 0.0f);
     return;
   }
 
   /* Gather HAL inputs (units: metres / radians; sentinels per ultra_types.h). */
   double us[US_COUNT];
-  for (int i = 0; i < US_COUNT; ++i)
-    us[i] = g_hal.read_distance_m ? (double)g_hal.read_distance_m((ultra_sensor_id_t)i)
+  for (int i = 0; i < US_COUNT; ++i) {
+    us[i] = g_hal.read_distance_m ? (double)g_hal.read_distance_m(g_hal.user, (ultra_sensor_id_t)i)
                                   : (double)ULTRA_RANGE_OPEN_M;
-  const double yaw = g_hal.read_yaw_rad ? (double)g_hal.read_yaw_rad() : 0.0;
-  const double odom = g_hal.read_odom_m ? (double)g_hal.read_odom_m() : 0.0;
+    g_last_us_m[i] = (float)us[i];
+  }
+  const double yaw = g_hal.read_yaw_rad ? (double)g_hal.read_yaw_rad(g_hal.user) : 0.0;
+  const double odom = g_hal.read_odom_m ? (double)g_hal.read_odom_m(g_hal.user) : 0.0;
+  g_last_yaw_rad = (float)yaw;
+  g_last_odom_m = (float)odom;
 
   DriveCmd cmd = (g_mode == ULTRA_MODE_NAV) ? g_nav.step(us, yaw, odom)
                                             : g_core.step(us, yaw, odom);
@@ -455,16 +484,20 @@ void ultra_update(void) {
   if (hybrid) {
     g_hybrid.pump(g_core); /* scroll the band + flush evicted rows via hybridFlush -> HAL */
     if (g_hybrid.waiting()) { /* a scroll is awaiting a region-fetch reply → hold here */
+      g_last_cmd_lin = 0.0f;
+      g_last_cmd_ang = 0.0f;
       if (g_hal.set_velocity)
-        g_hal.set_velocity(0.0f, 0.0f);
+        g_hal.set_velocity(g_hal.user, 0.0f, 0.0f);
       return;
     }
     if (g_hybrid.tooWide()) {
       logf("hybrid: room X-span exceeds band_cols — halting (v1: use a wider band; wide rooms are "
            "v2 region-fetch, docs/19 §5)");
       g_estopped = true;
+      g_last_cmd_lin = 0.0f;
+      g_last_cmd_ang = 0.0f;
       if (g_hal.set_velocity)
-        g_hal.set_velocity(0.0f, 0.0f);
+        g_hal.set_velocity(g_hal.user, 0.0f, 0.0f);
       return;
     }
     if (g_core.exploreNeedsPlan() && !g_hybrid_explore_flushed) {
@@ -477,8 +510,10 @@ void ultra_update(void) {
     }
   }
 
+  g_last_cmd_lin = (float)cmd.lin;
+  g_last_cmd_ang = (float)cmd.ang;
   if (g_hal.set_velocity)
-    g_hal.set_velocity((float)cmd.lin, (float)cmd.ang);
+    g_hal.set_velocity(g_hal.user, g_last_cmd_lin, g_last_cmd_ang);
 }
 
 void ultra_set_mode(ultra_mode_t mode) {
@@ -519,8 +554,10 @@ void ultra_set_mode(ultra_mode_t mode) {
 
 void ultra_estop(void) {
   g_estopped = true;
+  g_last_cmd_lin = 0.0f;
+  g_last_cmd_ang = 0.0f;
   if (g_hal.set_velocity)
-    g_hal.set_velocity(0.0f, 0.0f);
+    g_hal.set_velocity(g_hal.user, 0.0f, 0.0f);
 }
 
 void ultra_clear_estop(void) { g_estopped = false; }
@@ -610,6 +647,19 @@ bool ultra_get_status(ultra_status_t *out) {
   out->eff_min_safe_front = g_cfg.min_safe_dist_front;
   out->eff_min_safe_side = g_cfg.min_safe_dist_side;
   out->eff_brake = g_cfg.forward_brake_margin_m;
+
+  for (int i = 0; i < US_COUNT; ++i)
+    out->us_m[i] = g_last_us_m[i];
+  out->yaw_rad = g_last_yaw_rad;
+  out->heading_rad = (g_mode == ULTRA_MODE_NAV && g_nav_allocated)
+                         ? (float)g_nav.mapYaw()
+                         : g_last_yaw_rad;
+  out->heading_deg = out->heading_rad * (180.0f / 3.14159265f);
+  out->odom_m = g_last_odom_m;
+  out->cmd_lin = g_last_cmd_lin;
+  out->cmd_ang = g_last_cmd_ang;
+  out->flush_in_flight = (g_mode == ULTRA_MODE_MAP_HYBRID && g_hybrid_on && g_hybrid.waiting());
+  out->map_full = (g_mode == ULTRA_MODE_MAP_HYBRID && g_hybrid_on && g_hybrid.tooWide());
   return true;
 }
 
@@ -711,23 +761,22 @@ bool ultra_hybrid_explore_needs_plan(int32_t *out_gx, int32_t *out_gy,
   if (out_gx) *out_gx = g_hybrid.winGx0() + g_core.cx();
   if (out_gy) *out_gy = g_hybrid.winGy0() + g_core.cy();
   if (out_start_dir) *out_start_dir = g_core.exploreStartDirPublic();
-  if (out_front_m) *out_front_m = g_hal.read_distance_m ? g_hal.read_distance_m(US_FRONT) : 0.0f;
+  if (out_front_m) *out_front_m = g_hal.read_distance_m ? g_hal.read_distance_m(g_hal.user, US_FRONT) : 0.0f;
   return true;
 }
 
 bool ultra_hybrid_set_explore_path(const int32_t *gx_gy_pairs, int count) {
-  if (!g_begun || !g_hybrid_on || !gx_gy_pairs || count < 2)
+  if (!g_begun || !g_hybrid_on || !g_hybrid_explore_xy || !gx_gy_pairs || count < 2)
     return false;
   const int n = (count <= kHybridPathCap) ? count : kHybridPathCap;
-  int32_t local_xy[kHybridPathCap * 2];
   const int wx0 = g_hybrid.winGx0();
   const int wy0 = g_hybrid.winGy0();
   for (int i = 0; i < n; ++i) {
-    local_xy[2 * i] = gx_gy_pairs[2 * i] - wx0;
-    local_xy[2 * i + 1] = gx_gy_pairs[2 * i + 1] - wy0;
+    g_hybrid_explore_xy[2 * i] = gx_gy_pairs[2 * i] - wx0;
+    g_hybrid_explore_xy[2 * i + 1] = gx_gy_pairs[2 * i + 1] - wy0;
   }
   g_hybrid_explore_flushed = false;
-  return g_core.setExternalExplorePath(local_xy, n);
+  return g_core.setExternalExplorePath(g_hybrid_explore_xy, n);
 }
 
 void ultra_hybrid_set_explore_done(void) {

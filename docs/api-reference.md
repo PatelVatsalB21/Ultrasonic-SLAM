@@ -87,15 +87,15 @@ if (now_ms - last_tick_ms >= ULTRA_TIMER_MS) {
 
 | Field | Signature | Required? | Units, Format & Contract |
 | --- | --- | --- | --- |
-| `read_distance_m` | `float (*)(ultra_sensor_id_t)` | **Yes** | Non-blocking cached range in **metres**. Must honor `ULTRA_RANGE_OPEN_M` / `ULTRA_RANGE_WALL_M`. Never block on `pulseIn()`. |
-| `read_yaw_rad` | `float (*)(void)` | **Yes** | Fused heading in **radians**, normalized to `(-π, π]`, **CCW positive** (REP-103). |
-| `read_odom_m` | `float (*)(void)` | **Yes** | **Signed** accumulated forward distance in **metres** since power-on (increases forward, decreases in reverse). Core diffs consecutive ticks to get `ds`. |
-| `set_velocity` | `void (*)(float lin, float ang)` | **Yes** | Motion command sink: `lin` in **m/s**, `ang` in **rad/s** (CCW+). Called once per `ultra_update()`. |
-| `log_line` | `void (*)(const char *line)` | Optional (`NULL`) | Non-blocking, non-allocating sink for pre-formatted null-terminated diagnostic strings. |
-| `map_chunk` | `void (*)(int32_t gx, int32_t gy, bool horiz, int32_t n, const uint8_t *vals)` | Hybrid Map | Called when a band line is evicted in `ULTRA_MODE_MAP_HYBRID`. `(gx, gy)` is start cell; `horiz=true` means `n` cells along `+X`, else `+Y`; `vals` holds `0/1/2`. |
-| `hybrid_can_send` | `bool (*)(void)` | Hybrid Map | Back-pressure gate: return `false` when transport queue is full or disconnected; mapper pauses cleanly without losing cells. |
-| `region_fetch` | `bool (*)(int32_t gx, int32_t gy, bool horiz, int32_t n, uint8_t *out)` | Optional | Enables re-entry into previously evicted regions during Hybrid mapping. Fill `out[n]` with `0/1/2` and return `true` when ready (`false` pauses & retries). |
-| `user` | `void *` | Optional (`NULL`) | Opaque user pointer reserved for adapter bookkeeping (not passed into callbacks in v0.1). |
+| `read_distance_m` | `float (*)(void *user, ultra_sensor_id_t)` | **Yes** | Non-blocking cached range in **metres**. Must honor `ULTRA_RANGE_OPEN_M` / `ULTRA_RANGE_WALL_M`. Never block on `pulseIn()`. |
+| `read_yaw_rad` | `float (*)(void *user)` | **Yes** | Fused heading in **radians**, normalized to `(-π, π]`, **CCW positive** (REP-103). |
+| `read_odom_m` | `float (*)(void *user)` | **Yes** | **Signed** accumulated forward distance in **metres** since power-on (increases forward, decreases in reverse). Core diffs consecutive ticks to get `ds`. |
+| `set_velocity` | `void (*)(void *user, float lin, float ang)` | **Yes** | Motion command sink: `lin` in **m/s**, `ang` in **rad/s** (CCW+). Called once per `ultra_update()`. |
+| `log_line` | `void (*)(void *user, const char *line)` | Optional (`NULL`) | Non-blocking, non-allocating sink for pre-formatted null-terminated diagnostic strings. |
+| `map_chunk` | `void (*)(void *user, int32_t gx, int32_t gy, bool horiz, int32_t n, const uint8_t *vals)` | Hybrid Map | Called when a band line is evicted in `ULTRA_MODE_MAP_HYBRID`. `(gx, gy)` is start cell; `horiz=true` means `n` cells along `+X`, else `+Y`; `vals` holds `0/1/2`. |
+| `hybrid_can_send` | `bool (*)(void *user)` | Hybrid Map | Back-pressure gate: return `false` when transport queue is full or disconnected; mapper pauses cleanly without losing cells. |
+| `region_fetch` | `bool (*)(void *user, int32_t gx, int32_t gy, bool horiz, int32_t n, uint8_t *out)` | Optional | Enables re-entry into previously evicted regions during Hybrid mapping. Fill `out[n]` with `0/1/2` and return `true` when ready (`false` pauses & retries). |
+| `user` | `void *` | Optional (`NULL`) | Opaque user context pointer passed as the first argument to every HAL callback above (eliminates global pointers in C++ adapters). |
 
 ---
 
@@ -118,7 +118,12 @@ Call `ultra_get_status(&out)` after `ultra_begin()` to inspect live state. `ultr
 | `nav_arrived` | `bool` | `true` / `false` | Populated when `mode == ULTRA_MODE_NAV`. `true` once goal is reached. |
 | `nav_replanning` | `bool` | `true` / `false` | Populated when `mode == ULTRA_MODE_NAV`. `true` while recovering/replanning around an obstacle. |
 | `nav_path_len` | `uint32_t` | Waypoints | Populated when `mode == ULTRA_MODE_NAV`. Remaining/active waypoint count (`ultra_nav_get_path()`). |
-| `heading_rad`, `heading_deg`, `us_m[5]`, `yaw_rad`, `odom_m`, `cmd_lin`, `cmd_ang`, `map_full`, `flush_in_flight` | `float` / `bool` | Telemetry mirror | **Adapter-populated fields:** `ultra_get_status()` leaves these zeroed (`0`); your vehicle/Web UI adapter fills them from your cached HAL readings, `ultra_nav_map_yaw_rad()`, and last `set_velocity` command before serializing JSON telemetry. |
+| `heading_rad`, `heading_deg` | `float` | Radians / degrees | Current heading (`ultra_nav_map_yaw_rad()` when in `NAV`, otherwise cached `read_yaw_rad()`). |
+| `us_m[5]` | `float[5]` | Metres | Cached readings from the latest `ultra_update()` tick (`US_FRONT`..`US_RIGHT`). |
+| `yaw_rad`, `odom_m` | `float` | Radians / metres | Latest cached `read_yaw_rad()` and `read_odom_m()` values from `ultra_update()`. |
+| `cmd_lin`, `cmd_ang` | `float` | `m/s`, `rad/s` | Velocity last emitted to `hal.set_velocity()` (`0, 0` when stopped/paused/estopped). |
+| `flush_in_flight` | `bool` | `true` / `false` | `true` in `MAP_HYBRID` while waiting on a `region_fetch` / scroll flush. |
+| `map_full` | `bool` | `true` / `false` | `true` in `MAP_HYBRID` if room width exceeded `band_cols` (`tooWide`). |
 
 ---
 

@@ -33,6 +33,14 @@ jobs:
           cmake --build examples/minimal_hal_example/build --parallel
           ./examples/minimal_hal_example/build/minimal_hal_example
 
+      - name: Build and run ROS helper unit tests (non-ROS pure C++17)
+        run: |
+          g++ -std=c++17 -Wall -Wextra -I core/include -I environments/ros2_gazebo/src/ultra_map_sim/include \
+            environments/ros2_gazebo/src/ultra_map_sim/tests/test_ros_helpers.cpp \
+            examples/minimal_hal_example/build/core_build/libultra_slam_core.a \
+            -o environments/ros2_gazebo/test_ros_helpers
+          ./environments/ros2_gazebo/test_ros_helpers
+
       - name: Build host_sim
         run: |
           cmake -S environments/host_sim -B environments/host_sim/build

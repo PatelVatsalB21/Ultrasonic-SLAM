@@ -808,7 +808,7 @@ static bool pcaI2C_install(bool force = false) {
   const bool is_runtime_recover = (g_pca_last_recover_ms != 0);
   g_pca_last_recover_ms = now_ms ? now_ms : 1;
   if (is_runtime_recover) {
-    g_pca_reinstall_count++;
+    g_pca_reinstall_count = g_pca_reinstall_count + 1;
   }
   i2c_driver_delete(PCA_I2C_PORT);
   delay(5);
@@ -933,7 +933,7 @@ static void motor_watchdog_task(void *arg) {
 
 static bool pcaI2C_setPin(uint8_t ch, uint16_t val) {
   if (!pcaLock(30)) {
-    g_pca_err_count++;
+    g_pca_err_count = g_pca_err_count + 1;
     g_pca_bus_degraded = true;
     return false;
   }
@@ -957,7 +957,7 @@ static bool pcaI2C_setPin(uint8_t ch, uint16_t val) {
 
   if (err != ESP_OK) {
     const uint32_t now_ms = millis();
-    g_pca_err_count++;
+    g_pca_err_count = g_pca_err_count + 1;
     g_pca_last_err = (int32_t)err;
     g_pca_bus_degraded = true;
     if (g_pca_bad_since_ms == 0) {
@@ -1049,7 +1049,9 @@ static int g_drive_sign = 0;
 static double g_odom_m = 0.0;
 static uint32_t g_odom_last_tot   = 0;
 static uint32_t g_odom_left_last  = 0; /* per-encoder snapshots for outlier rejection */
+#if !ENC_SINGLE_SIDE
 static uint32_t g_odom_right_last = 0;
+#endif
 
 /* ── Adaptive EWMA bias state (Fix 2026-07-17) ────────────────────────────────────────
  * Snapshots of encoder counts taken at the START of each hal_read_yaw_rad() call.
@@ -2431,11 +2433,11 @@ static void hal_map_chunk(int32_t gx, int32_t gy, bool horiz, int32_t n, const u
   JsonArray a = d["cells"].to<JsonArray>();
   for (int i = 0; i < n; ++i)
     a.add(vals[i]);
-  String s;
-  serializeJson(d, s);
-  char *buf = strdup(s.c_str());
+  const size_t jlen = measureJson(d);
+  char *buf = (char *)malloc(jlen + 1);
   if (!buf)
     return;
+  serializeJson(d, buf, jlen + 1);
   WebLogMsg msg;
   memset(&msg, 0, sizeof(msg));
   msg.type = 1;
@@ -2745,8 +2747,8 @@ static void onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *client, AwsEventTy
   case WS_EVT_CONNECT: {
     g_ws_client_count = (int)g_ws.count();
     char connmsg[96];
-    snprintf(connmsg, sizeof(connmsg), "Client id=%u connected from %s  heap=%u bytes",
-             client->id(), client->remoteIP().toString().c_str(), (unsigned)ESP.getFreeHeap());
+    snprintf(connmsg, sizeof(connmsg), "Client id=%lu connected from %s  heap=%u bytes",
+             (unsigned long)client->id(), client->remoteIP().toString().c_str(), (unsigned)ESP.getFreeHeap());
     DEBUG_PRINTF("[WS] %s\n", connmsg);
     /* Send a greeting log immediately so the client sees something right away */
     webLog("info", "SYS", connmsg);
@@ -2811,13 +2813,13 @@ static void onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *client, AwsEventTy
   case WS_EVT_DISCONNECT: {
     g_ws_client_count = (int)g_ws.count();
     char discmsg[48];
-    snprintf(discmsg, sizeof(discmsg), "Client id=%u disconnected", client->id());
+    snprintf(discmsg, sizeof(discmsg), "Client id=%lu disconnected", (unsigned long)client->id());
     DEBUG_PRINTF("[WS] %s\n", discmsg);
     webLog("info", "SYS", discmsg);
     return;
   }
   case WS_EVT_ERROR:
-    DEBUG_PRINTF("[WS] ERROR id=%u\n", client->id());
+    DEBUG_PRINTF("[WS] ERROR id=%lu\n", (unsigned long)client->id());
     return;
   case WS_EVT_DATA: {
     AwsFrameInfo *info = (AwsFrameInfo *)arg;
@@ -3187,20 +3189,22 @@ void setup() {
   }
 
   ultra_hal_t hal = {};
-  hal.read_distance_m = hal_read_distance_m;
-  hal.read_yaw_rad = hal_read_yaw_rad;
-  hal.read_odom_m = hal_read_odom_m;
+  hal.read_distance_m = [](void *, ultra_sensor_id_t s) { return hal_read_distance_m(s); };
+  hal.read_yaw_rad = [](void *) { return hal_read_yaw_rad(); };
+  hal.read_odom_m = [](void *) { return hal_read_odom_m(); };
   /* Bind the core wrapper instead of hal_set_velocity directly. This blocks the core's
    * idle 0,0 commands when a manual override (jog/calib) is active, fixing the double-call bug. */
-  hal.set_velocity = [](float lin, float ang) {
+  hal.set_velocity = [](void *, float lin, float ang) {
     bool manual_override = g_calib_active || ((int32_t)(g_jog_until - millis()) > 0);
     if (manual_override) return;
     hal_set_velocity(lin, ang);
   };
-  hal.log_line = hal_log_line;
+  hal.log_line = [](void *, const char *line) { hal_log_line(line); };
 #if ULTRA_ENABLE_WIFI
-  hal.map_chunk = hal_map_chunk;             /* hybrid streaming (docs/19) — WiFi only */
-  hal.hybrid_can_send = hal_hybrid_can_send; /* back-pressure gate                     */
+  hal.map_chunk = [](void *, int32_t gx, int32_t gy, bool horiz, int32_t n, const uint8_t *vals) {
+    hal_map_chunk(gx, gy, horiz, n, vals);
+  };
+  hal.hybrid_can_send = [](void *) { return hal_hybrid_can_send(); };
 #endif
 
   DEBUG_PRINTF("  free heap after  begin = %u bytes  (map_size=%u)\n",

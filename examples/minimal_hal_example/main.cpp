@@ -3,21 +3,26 @@
 
 namespace {
 
-float hal_read_distance_m(ultra_sensor_id_t /*sensor*/) {
+struct RobotCtx {
+  float yaw_rad = 0.0f;
+  float odom_m = 0.0f;
+};
+
+float hal_read_distance_m(void * /*user*/, ultra_sensor_id_t /*sensor*/) {
   return ULTRA_RANGE_OPEN_M;
 }
 
-float hal_read_yaw_rad(void) {
-  return 0.0f;
+float hal_read_yaw_rad(void *user) {
+  return static_cast<RobotCtx *>(user)->yaw_rad;
 }
 
-float hal_read_odom_m(void) {
-  return 0.0f;
+float hal_read_odom_m(void *user) {
+  return static_cast<RobotCtx *>(user)->odom_m;
 }
 
-void hal_set_velocity(float /*linear_mps*/, float /*angular_radps*/) {}
+void hal_set_velocity(void * /*user*/, float /*linear_mps*/, float /*angular_radps*/) {}
 
-void hal_log_line(const char *line) {
+void hal_log_line(void * /*user*/, const char *line) {
   std::printf("%s\n", line);
 }
 
@@ -33,7 +38,9 @@ int main(void) {
   cfg.map_size = 32;
   cfg.oneblock_dist_m = 0.30f;
 
+  RobotCtx robot;
   ultra_hal_t hal{};
+  hal.user            = &robot;
   hal.read_distance_m = hal_read_distance_m;
   hal.read_yaw_rad    = hal_read_yaw_rad;
   hal.read_odom_m     = hal_read_odom_m;
@@ -56,9 +63,10 @@ int main(void) {
   if (!ultra_get_status(&st)) {
     return 1;
   }
-  std::printf("State=%s cell=(%d,%d) map=%ux%u\n",
+  std::printf("State=%s cell=(%d,%d) map=%ux%u front=%.2fm cmd=(%.2f,%.2f)\n",
               ultra_state_name(st.state), (int)st.cell_x, (int)st.cell_y,
-              (unsigned)st.map_w, (unsigned)st.map_h);
+              (unsigned)st.map_w, (unsigned)st.map_h,
+              (double)st.us_m[US_FRONT], (double)st.cmd_lin, (double)st.cmd_ang);
 
   ultra_map_free();
   return 0;
