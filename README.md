@@ -7,13 +7,15 @@
 [![Version](https://img.shields.io/badge/Version-0.1.0-orange)](core/include/ultra_api.h)
 [![Targets](https://img.shields.io/badge/Targets-Embedded%20MCU%20%7C%20ROS%202%20Humble%20%7C%20Desktop%20Sim-brightgreen)](#quick-start)
 
-
-https://github.com/PatelVatsalB21/Ultrasonic-SLAM/releases/download/v0.1.0/merged_mapping_preview.mp4
-
-
 <p align="center">
   <img src="docs/media/concept_lidar_vs_ultrasonic.jpg" alt="Ultrasonic-SLAM: Replacing LiDAR with 5 Ultrasonic Sensors" width="860"/>
 </p>
+
+
+> **Demo:** [Watch Mapping & Navigation Preview
+
+https://github.com/user-attachments/assets/17bd1d5e-b5d5-45e2-bd2e-a8b63bc66919
+
 
 ---
 
