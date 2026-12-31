@@ -38,8 +38,7 @@ const CONFIG_GROUPS = [
     { k:'car_length_m',          unit:'m',   calib:false, tip:'Physical car length in metres.' },
     { k:'wheel_base_m',          unit:'m',   calib:false, tip:'Distance between drive wheel centres.' },
     { k:'oneblock_dist_m',       unit:'m',   calib:true,  tip:'Metres per grid cell. Measure with Move 1 Block primitive (Stage 1).' },
-    { k:'metres_per_tick',       unit:'m',   calib:true,  tip:'Wheel circumference / encoder ticks per rev. Derived from distance_per_rev_m / encoder_ticks_per_rev.' },
-    { k:'encoder_ticks_per_rev', unit:'tk',  calib:true,  tip:'Encoder pulses per full wheel revolution (Stage 6 hardware).' },
+    { k:'encoder_ticks_per_rev', unit:'tk',  calib:true,  tip:'Encoder pulses per full wheel revolution (Stage 6 hardware). Used with distance_per_rev_m to derive metres_per_tick.' },
     { k:'distance_per_rev_m',   unit:'m',   calib:true,  tip:'Measured wheel circumference (π × diameter). Stage 1 or ruler.' },
     { k:'corner_align_front_mount_m', unit:'m', calib:false, tip:'Front ultrasonic mount offset (URDF x, e.g. 0.15 m).' },
     { k:'wall_snap_side_mount_m',     unit:'m', calib:false, tip:'Side ultrasonic mount offset from axle centre (~0 if centre-mounted).' },
@@ -468,6 +467,7 @@ const Cmd = {
   },
   hello()            { WS.send({ type:'hello', client_id:CLIENT_ID }); },
   estop()            { WS.send({ type:'estop' }); HTTP.post('/estop', {}); },
+  resetEsp()         { HTTP.post('/reset', {}).catch(() => {}); setTimeout(() => location.reload(), 2000); },
   clearEstop()       { if (this._check(true)) WS.send({ type:'clear_estop' }); },
   takeControl()      { WS.send({ type:'take_control', client_id:CLIENT_ID }); },
   releaseControl()   { WS.send({ type:'release_control', client_id:CLIENT_ID }); },
@@ -2682,6 +2682,9 @@ const Shell = (() => {
 
     // E-stop buttons
     document.getElementById('btn-estop-header')?.addEventListener('click', () => Cmd.estop());
+    document.getElementById('btn-reset-esp')?.addEventListener('click', () => {
+      if (confirm('Reset all variables and reboot the ESP?')) Cmd.resetEsp();
+    });
     document.getElementById('btn-estop-fab')?.addEventListener('click',    () => Cmd.estop());
 
     // Clear E-stop

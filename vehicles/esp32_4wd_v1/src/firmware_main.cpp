@@ -126,8 +126,7 @@ static const int US_ECHO[US_COUNT] = {36, 39, 34, 35, 27}; /* [4] changed from 2
 #define PCA_L2_ENA  10    /* Legacy L298N ENA channel (silenced to 0) */
 #define PCA_L2_ENB  11    /* Legacy L298N ENB channel (silenced to 0) */
 
-/* PCA9685 global instance using the second hardware I2C bus (Wire1) */
-static Adafruit_PWMServoDriver g_pca(PCA_ADDR, Wire1);
+/* PCA9685 runs on pure software bit-bang I2C over (PCA_SDA, PCA_SCL) — no Wire1/HW I2C FSM. */
 
 /* Encoder pins — direct ESP32 GPIO (hardware ISR required; PCA9685 is output-only). */
 #define SPEED_LEFT  25    /* Left  encoder ISR - GPIO25 */
@@ -164,9 +163,9 @@ static Adafruit_PWMServoDriver g_pca(PCA_ADDR, Wire1);
  * A 2 ms debounce gate rejects any FALLING edge arriving within 2000 µs of the last
  * accepted edge. At max speed (slot interval ~14 ms) and slowest turn (slot interval
  * ~255 ms), legitimate edges are always ≥14 ms apart — 7× above the gate. */
-#define ENC_DEBOUNCE_US 10000UL /* 10 ms — suppresses motor-EMI noise on encoder lines.
-                                  * Real min slot interval at max speed ≈ 22 ms (20 slots,
-                                  * 219 mm circumference, 0.5 m/s) — 2× margin.
+#define ENC_DEBOUNCE_US 28000UL /* 28 ms — suppresses motor-EMI & comparator bounce on encoder lines.
+                                  * Max accepted rate ≈ 35.7 ticks/s (~0.60 m/s at 14 ticks/rev,
+                                  * ~0.39 m/s at 20 ticks/rev); car cruises at ~0.15–0.25 m/s (44–112 ms/tick).
                                   * Hardware fix: also add 100nF cap across each encoder OUT/GND. */
 static volatile uint32_t g_right_pulses = 0;
 #if !ENC_SINGLE_SIDE
@@ -216,10 +215,11 @@ static bool  g_imu_ok = false;          /* set by gyroInit(); read by readGyroZ_
 
 #define US_ECHO_TIMEOUT_US   25000UL  /* 25ms → ~4m max range (we clip at OPEN anyway) */
 
-static volatile uint32_t g_echo_rise_us[US_COUNT] = {};  /* micros() at ECHO rising edge  */
-static volatile uint32_t g_echo_dur_us[US_COUNT]  = {};  /* pulse width (us) captured by ISR */
-static volatile bool     g_echo_pending[US_COUNT] = {};  /* true while pulse is in-flight  */
-static volatile bool     g_echo_ready[US_COUNT]   = {};  /* true when dur_us awaits Core 1 conversion */
+static volatile uint32_t g_echo_rise_us[US_COUNT]   = {}; /* micros() at ECHO rising edge  */
+static volatile uint32_t g_echo_dur_us[US_COUNT]    = {}; /* pulse width (us) captured by ISR */
+static volatile bool     g_echo_pending[US_COUNT]   = {}; /* true while pulse is in-flight  */
+static volatile bool     g_echo_ready[US_COUNT]     = {}; /* true when dur_us awaits Core 1 conversion */
+static volatile bool     g_echo_short_pulse[US_COUNT] = {}; /* true if 60..150us contact echo seen */
 
 static volatile int g_active_sensor = -1; /* Only listen to the sensor we just triggered */
 
@@ -239,16 +239,18 @@ static void IRAM_ATTR echoISR() {
     g_echo_rise_us[IDX]  = now;
     g_echo_pending[IDX]  = true;
   } else if (g_echo_pending[IDX]) {
-    /* Falling edge — pulse complete, capture integer duration for Core 1 */
+    /* Falling edge — always clear g_echo_pending so short EMI spikes never poison later edges */
+    g_echo_pending[IDX] = false;
     const uint32_t dur = now - g_echo_rise_us[IDX];
 
-    /* EMI SPIKE REJECTOR: Any pulse shorter than 150us (~2.5cm) is physically impossible
-     * and is motor EMI noise. Distance conversion runs safely in non-ISR Core 1 code. */
     if (dur > 150UL) {
-      g_echo_pending[IDX] = false;
-      g_active_sensor     = -1; /* Done listening, close the gate until next TRIG */
-      g_echo_dur_us[IDX]  = dur;
-      g_echo_ready[IDX]   = true;
+      g_echo_short_pulse[IDX] = false;
+      g_active_sensor         = -1; /* Done listening, close the gate until next TRIG */
+      g_echo_dur_us[IDX]      = dur;
+      g_echo_ready[IDX]       = true;
+    } else if (dur >= 60UL) {
+      /* Record possible <=2.5cm bumper-contact pulse without closing the gate early */
+      g_echo_short_pulse[IDX] = true;
     }
   }
 }
@@ -292,22 +294,28 @@ static uint8_t g_gyro_fail_count = 0;
 bool g_gyro_abort_turn = false;
 
 enum : uint8_t {
-  BMI323_REG_CHIP_ID  = 0x00,
-  BMI323_REG_ERR      = 0x01,
-  BMI323_REG_STATUS   = 0x02,
-  BMI323_REG_ACC_X    = 0x03,
-  BMI323_REG_ACC_Y    = 0x04,
-  BMI323_REG_ACC_Z    = 0x05,
-  BMI323_REG_GYR_X    = 0x06,
-  BMI323_REG_GYR_Y    = 0x07,
-  BMI323_REG_GYR_Z    = 0x08,
-  BMI323_REG_ACC_CONF = 0x20,
-  BMI323_REG_GYR_CONF = 0x21,
-  BMI323_REG_CMD      = 0x7E,
+  BMI323_REG_CHIP_ID   = 0x00,
+  BMI323_REG_ERR       = 0x01,
+  BMI323_REG_STATUS    = 0x02,
+  BMI323_REG_ACC_X     = 0x03,
+  BMI323_REG_ACC_Y     = 0x04,
+  BMI323_REG_ACC_Z     = 0x05,
+  BMI323_REG_GYR_X     = 0x06,
+  BMI323_REG_GYR_Y     = 0x07,
+  BMI323_REG_GYR_Z     = 0x08,
+  BMI323_REG_FIFO_FILL = 0x15,
+  BMI323_REG_FIFO_DATA = 0x16,
+  BMI323_REG_ACC_CONF  = 0x20,
+  BMI323_REG_GYR_CONF  = 0x21,
+  BMI323_REG_FIFO_CONF = 0x36,
+  BMI323_REG_FIFO_CTRL = 0x37,
+  BMI323_REG_CMD       = 0x7E,
 };
-static const uint16_t BMI323_CHIP_ID       = 0x0043;
-static const uint16_t BMI323_ACC_CONFIG    = 0x7088; /* HP, no avg, ODR/4 BW, +/-2g, 100 Hz */
-static const uint16_t BMI323_GYR_CONFIG    = 0x7098; /* HP, no avg, ODR/4 BW, +/-250 dps, 100 Hz */
+static const uint16_t BMI323_CHIP_ID        = 0x0043;
+static const uint16_t BMI323_ACC_CONFIG     = 0x7088; /* HP, no avg, ODR/4 BW, +/-2g, 100 Hz */
+static const uint16_t BMI323_GYR_CONFIG     = 0x7098; /* HP, no avg, ODR/4 BW, +/-250 dps, 100 Hz */
+static const uint16_t BMI323_FIFO_CONF_GYR  = 0x0400; /* gyr_en=1 (headerless 3-word XYZ @ 100Hz, stream mode, 1024 words = 341 frames = 3.41s) */
+static const uint16_t BMI323_FIFO_FLUSH     = 0x0001;
 static const uint16_t BMI323_CMD_SOFT_RESET = 0xDEAF;
 
 static void gyroSPI_writeWord(uint8_t reg, uint16_t value) {
@@ -338,7 +346,14 @@ static bool gyroConfigOK() {
          gyroSPI_readWord(BMI323_REG_ACC_CONF) == BMI323_ACC_CONFIG &&
 #endif
          gyroSPI_readWord(BMI323_REG_GYR_CONF) == BMI323_GYR_CONFIG &&
+         gyroSPI_readWord(BMI323_REG_FIFO_CONF) == BMI323_FIFO_CONF_GYR &&
          !(gyroSPI_readWord(BMI323_REG_ERR) & 0x0041); /* fatal or invalid gyro configuration */
+}
+
+static void gyroFlushFIFO() {
+  if (g_imu_ok) {
+    gyroSPI_writeWord(BMI323_REG_FIFO_CTRL, BMI323_FIFO_FLUSH);
+  }
 }
 
 static bool gyroInit() {
@@ -359,7 +374,10 @@ static bool gyroInit() {
   gyroSPI_writeWord(BMI323_REG_ACC_CONF, BMI323_ACC_CONFIG);
 #endif
   gyroSPI_writeWord(BMI323_REG_GYR_CONF, BMI323_GYR_CONFIG);
+  gyroSPI_writeWord(BMI323_REG_FIFO_CONF, BMI323_FIFO_CONF_GYR);
+  gyroSPI_writeWord(BMI323_REG_FIFO_CTRL, BMI323_FIFO_FLUSH);
   delay(20); /* high-performance gyro startup plus filter settling */
+  gyroSPI_writeWord(BMI323_REG_FIFO_CTRL, BMI323_FIFO_FLUSH);
   return gyroConfigOK();
 }
 
@@ -716,10 +734,13 @@ static bool readAccel3_safe(float &ax, float &ay, float &az) {
 #endif
 #endif
 
-/* ── PCA9685 I2C (Motor bus on I2C_NUM_1) ─────────────────────────────────────────── */
-#include "driver/i2c.h"
-#define PCA_I2C_PORT        I2C_NUM_1
-#define PCA_I2C_TIMEOUT_MS  8
+/* ── PCA9685 Software Bit-Bang I2C (Motor bus on PCA_SDA / PCA_SCL) ─────────────────
+ * Pure software open-drain I2C bypassing ESP32's hardware I2C peripheral FSM completely.
+ * Eliminates the ~1.0s ESP-IDF driver/i2c hardware stalls under motor EMI; every transaction
+ * is deterministic (~360 us for a 5-byte PWM update) and bounded by g_pca_mutex. */
+#include "driver/gpio.h"
+#include "rom/ets_sys.h"
+#define PCA_I2C_PORT        1 /* unused legacy identifier kept for log compatibility */
 
 /* Core 0 Motor Watchdog / Core 1 collision guard */
 static volatile uint32_t g_last_loop_ms = 0;
@@ -758,42 +779,146 @@ static volatile uint32_t g_pca_err_count       = 0;
 static volatile uint32_t g_pca_reinstall_count = 0;
 static volatile int32_t  g_pca_last_err        = 0;
 
-/* Re-initialise and wake up the PCA9685 chip over I2C after a bus recovery, freeze, or brownout reset */
+static inline void pcaBB_delay() {
+  esp_rom_delay_us(4); /* ~125 kHz bit-bang clock */
+}
+
+static void pcaBB_initPins() {
+  gpio_set_direction((gpio_num_t)PCA_SDA, GPIO_MODE_INPUT_OUTPUT_OD);
+  gpio_set_direction((gpio_num_t)PCA_SCL, GPIO_MODE_INPUT_OUTPUT_OD);
+  gpio_pullup_en((gpio_num_t)PCA_SDA);
+  gpio_pullup_en((gpio_num_t)PCA_SCL);
+  gpio_set_level((gpio_num_t)PCA_SDA, 1);
+  gpio_set_level((gpio_num_t)PCA_SCL, 1);
+}
+
+static void pcaBB_start() {
+  gpio_set_level((gpio_num_t)PCA_SDA, 1);
+  gpio_set_level((gpio_num_t)PCA_SCL, 1);
+  pcaBB_delay();
+  gpio_set_level((gpio_num_t)PCA_SDA, 0);
+  pcaBB_delay();
+  gpio_set_level((gpio_num_t)PCA_SCL, 0);
+  pcaBB_delay();
+}
+
+static void pcaBB_stop() {
+  gpio_set_level((gpio_num_t)PCA_SDA, 0);
+  pcaBB_delay();
+  gpio_set_level((gpio_num_t)PCA_SCL, 1);
+  pcaBB_delay();
+  gpio_set_level((gpio_num_t)PCA_SDA, 1);
+  pcaBB_delay();
+}
+
+static bool pcaBB_writeByte(uint8_t data) {
+  for (int i = 0; i < 8; i++) {
+    gpio_set_level((gpio_num_t)PCA_SDA, (data & 0x80) ? 1 : 0);
+    data <<= 1;
+    pcaBB_delay();
+    gpio_set_level((gpio_num_t)PCA_SCL, 1);
+    pcaBB_delay();
+    gpio_set_level((gpio_num_t)PCA_SCL, 0);
+  }
+  /* Read ACK bit */
+  gpio_set_level((gpio_num_t)PCA_SDA, 1);
+  pcaBB_delay();
+  gpio_set_level((gpio_num_t)PCA_SCL, 1);
+  pcaBB_delay();
+  const bool ack = (gpio_get_level((gpio_num_t)PCA_SDA) == 0);
+  gpio_set_level((gpio_num_t)PCA_SCL, 0);
+  return ack;
+}
+
+static bool pcaBB_writeBytes(uint8_t addr7, const uint8_t *data, size_t len) {
+  pcaBB_start();
+  if (!pcaBB_writeByte((uint8_t)(addr7 << 1))) {
+    pcaBB_stop();
+    return false;
+  }
+  for (size_t i = 0; i < len; ++i) {
+    if (!pcaBB_writeByte(data[i])) {
+      pcaBB_stop();
+      return false;
+    }
+  }
+  pcaBB_stop();
+  return true;
+}
+
+static uint8_t pcaBB_readByte(bool ack) {
+  gpio_set_level((gpio_num_t)PCA_SDA, 1); /* Release SDA for open-drain slave drive */
+  uint8_t data = 0;
+  for (int i = 0; i < 8; i++) {
+    pcaBB_delay();
+    gpio_set_level((gpio_num_t)PCA_SCL, 1);
+    pcaBB_delay();
+    data = (uint8_t)((data << 1) | (gpio_get_level((gpio_num_t)PCA_SDA) ? 1 : 0));
+    gpio_set_level((gpio_num_t)PCA_SCL, 0);
+  }
+  gpio_set_level((gpio_num_t)PCA_SDA, ack ? 0 : 1);
+  pcaBB_delay();
+  gpio_set_level((gpio_num_t)PCA_SCL, 1);
+  pcaBB_delay();
+  gpio_set_level((gpio_num_t)PCA_SCL, 0);
+  gpio_set_level((gpio_num_t)PCA_SDA, 1);
+  return data;
+}
+
+static bool pcaBB_readReg8(uint8_t addr7, uint8_t reg, uint8_t &val_out) {
+  pcaBB_start();
+  if (!pcaBB_writeByte((uint8_t)(addr7 << 1)) || !pcaBB_writeByte(reg)) {
+    pcaBB_stop();
+    return false;
+  }
+  pcaBB_stop();
+  pcaBB_start();
+  if (!pcaBB_writeByte((uint8_t)((addr7 << 1) | 1U))) {
+    pcaBB_stop();
+    return false;
+  }
+  val_out = pcaBB_readByte(false); /* NACK on single-byte register read */
+  pcaBB_stop();
+  return true;
+}
+
+/* Re-initialise and wake up the PCA9685 chip over bit-bang I2C after recovery/boot */
 static bool pca_chip_init() {
-  esp_err_t err = ESP_OK;
+  bool ok = true;
 
-  /* Step 1: Put PCA9685 into sleep mode with Auto-Increment enabled.
-   * PRE_SCALE (0xFE) can ONLY be written while SLEEP bit (bit 4) of MODE1 is 1. */
-  uint8_t mode1_sleep[2] = { 0x00, 0x31 }; /* MODE1 (0x00): SLEEP=1, AI=1, ALLCALL=1 */
-  err |= i2c_master_write_to_device(PCA_I2C_PORT, PCA_ADDR, mode1_sleep, sizeof(mode1_sleep), pdMS_TO_TICKS(PCA_I2C_TIMEOUT_MS));
+  /* Step 1: Put PCA9685 into sleep mode with Auto-Increment enabled. */
+  const uint8_t mode1_sleep[2] = { 0x00, 0x31 }; /* MODE1 (0x00): SLEEP=1, AI=1, ALLCALL=1 */
+  ok &= pcaBB_writeBytes(PCA_ADDR, mode1_sleep, sizeof(mode1_sleep));
 
-  /* Step 2: Write prescale for 1000 Hz PWM.
-   * prescale = round(osc_freq / (4096 * update_rate)) - 1
-   * For 27MHz oscillator (setOscillatorFrequency(27000000)) and 1000Hz:
-   * round(27000000 / (4096 * 1000)) - 1 = 6 (0x06). */
-  uint8_t prescale_cmd[2] = { 0xFE, 0x06 }; /* PRE_SCALE register (0xFE) */
-  err |= i2c_master_write_to_device(PCA_I2C_PORT, PCA_ADDR, prescale_cmd, sizeof(prescale_cmd), pdMS_TO_TICKS(PCA_I2C_TIMEOUT_MS));
+  /* Step 1b: Force all 16 channels Full-OFF BEFORE waking/restarting so stale latched
+   * motor PWM registers can never re-arm and spin the robot uncontrollably on recovery. */
+  const uint8_t all_off[5] = { 0xFA, 0x00, 0x00, 0x00, 0x10 }; /* ALL_LED_ON/OFF: OFF_H.FULL_OFF=1 */
+  ok &= pcaBB_writeBytes(PCA_ADDR, all_off, sizeof(all_off));
+
+  /* Step 2: Write prescale for 1000 Hz PWM (round(27MHz / (4096 * 1000)) - 1 = 6). */
+  const uint8_t prescale_cmd[2] = { 0xFE, 0x06 };
+  ok &= pcaBB_writeBytes(PCA_ADDR, prescale_cmd, sizeof(prescale_cmd));
 
   /* Step 3: Wake chip from sleep (SLEEP=0, AI=1, ALLCALL=1) */
-  uint8_t mode1_wake[2] = { 0x00, 0x21 }; /* MODE1 (0x00): SLEEP=0, AI=1, ALLCALL=1 */
-  err |= i2c_master_write_to_device(PCA_I2C_PORT, PCA_ADDR, mode1_wake, sizeof(mode1_wake), pdMS_TO_TICKS(PCA_I2C_TIMEOUT_MS));
+  const uint8_t mode1_wake[2] = { 0x00, 0x21 };
+  ok &= pcaBB_writeBytes(PCA_ADDR, mode1_wake, sizeof(mode1_wake));
   delayMicroseconds(500); /* Datasheet mandates >= 500us for internal oscillator to stabilize */
 
   /* Step 4: Set RESTART bit in MODE1 to re-arm PWM output logic */
-  uint8_t mode1_restart[2] = { 0x00, 0xA1 }; /* MODE1 (0x00): RESTART=1, AI=1, ALLCALL=1 */
-  err |= i2c_master_write_to_device(PCA_I2C_PORT, PCA_ADDR, mode1_restart, sizeof(mode1_restart), pdMS_TO_TICKS(PCA_I2C_TIMEOUT_MS));
+  const uint8_t mode1_restart[2] = { 0x00, 0xA1 };
+  ok &= pcaBB_writeBytes(PCA_ADDR, mode1_restart, sizeof(mode1_restart));
 
   /* Step 5: Configure MODE2 (0x01) for totem-pole / push-pull output (OUTDRV=1, bit 2) */
-  uint8_t mode2_cmd[2] = { 0x01, 0x04 }; /* MODE2 (0x01): OUTDRV=1 */
-  err |= i2c_master_write_to_device(PCA_I2C_PORT, PCA_ADDR, mode2_cmd, sizeof(mode2_cmd), pdMS_TO_TICKS(PCA_I2C_TIMEOUT_MS));
+  const uint8_t mode2_cmd[2] = { 0x01, 0x04 };
+  ok &= pcaBB_writeBytes(PCA_ADDR, mode2_cmd, sizeof(mode2_cmd));
 
-  /* Legacy L298N ENA/ENB channels silenced once at init/recovery (cuts per-tick I2C load by 33%) */
+  /* Legacy L298N ENA/ENB channels silenced once at init/recovery */
   static const uint8_t kLegacyEnCh[4] = { PCA_L1_ENA, PCA_L1_ENB, PCA_L2_ENA, PCA_L2_ENB };
   for (uint8_t idx = 0; idx < 4; idx++) {
-    uint8_t off_cmd[5] = { (uint8_t)(0x06 + 4 * kLegacyEnCh[idx]), 0, 0, 0x00, 0x10 };
-    err |= i2c_master_write_to_device(PCA_I2C_PORT, PCA_ADDR, off_cmd, sizeof(off_cmd), pdMS_TO_TICKS(PCA_I2C_TIMEOUT_MS));
+    const uint8_t off_cmd[5] = { (uint8_t)(0x06 + 4 * kLegacyEnCh[idx]), 0, 0, 0x00, 0x10 };
+    ok &= pcaBB_writeBytes(PCA_ADDR, off_cmd, sizeof(off_cmd));
   }
-  return (err == ESP_OK);
+  return ok;
 }
 
 static bool pcaI2C_install(bool force = false) {
@@ -810,12 +935,8 @@ static bool pcaI2C_install(bool force = false) {
   if (is_runtime_recover) {
     g_pca_reinstall_count = g_pca_reinstall_count + 1;
   }
-  i2c_driver_delete(PCA_I2C_PORT);
-  delay(5);
 
-  /* Bus recovery: if motor electrical noise glitched the bus mid-transaction,
-   * PCA9685 may be holding SDA low waiting for more clocks. Pulse SCL up to 9
-   * times to force the slave to release SDA (I2C spec 3.1.16). */
+  /* Bus recovery: pulse SCL up to 9 times if slave is holding SDA low (I2C spec 3.1.16) */
   gpio_set_direction((gpio_num_t)PCA_SDA, GPIO_MODE_INPUT_OUTPUT_OD);
   gpio_set_direction((gpio_num_t)PCA_SCL, GPIO_MODE_OUTPUT);
   for (int i = 0; i < 9; i++) {
@@ -825,7 +946,7 @@ static bool pcaI2C_install(bool force = false) {
     esp_rom_delay_us(5);
     if (gpio_get_level((gpio_num_t)PCA_SDA) == 1) break;
   }
-  /* Send a manual STOP condition to complete any aborted transaction */
+  /* Manual STOP condition, then init open-drain pins */
   gpio_set_direction((gpio_num_t)PCA_SDA, GPIO_MODE_OUTPUT);
   gpio_set_level((gpio_num_t)PCA_SDA, 0);
   esp_rom_delay_us(5);
@@ -834,23 +955,7 @@ static bool pcaI2C_install(bool force = false) {
   gpio_set_level((gpio_num_t)PCA_SDA, 1);
   esp_rom_delay_us(5);
 
-  const i2c_config_t conf = {
-    .mode             = I2C_MODE_MASTER,
-    .sda_io_num       = (gpio_num_t)PCA_SDA,
-    .scl_io_num       = (gpio_num_t)PCA_SCL,
-    .sda_pullup_en    = GPIO_PULLUP_ENABLE,
-    .scl_pullup_en    = GPIO_PULLUP_ENABLE,
-    .master           = { .clk_speed = 50000 },
-    .clk_flags        = 0,
-  };
-  i2c_param_config(PCA_I2C_PORT, &conf);
-  i2c_driver_install(PCA_I2C_PORT, I2C_MODE_MASTER, 0, 0, 0);
-
-  /* Prevent 1.015s CPU hangs: cap the hardware I2C timeout in APB clock cycles.
-   * 80,000 cycles @ 80 MHz APB = 1 ms hardware timeout. If motor noise causes
-   * lost ACKs or line contention, the call will fail fast (~1 ms) instead of
-   * stalling loop() for over 1 second! */
-  i2c_set_timeout(PCA_I2C_PORT, 80000);
+  pcaBB_initPins();
 
   /* Re-initialize PCA9685 chip configuration and wake from sleep */
   const bool init_ok = pca_chip_init();
@@ -915,9 +1020,9 @@ static void motor_watchdog_task(void *arg) {
     if (motors_active && loopStallMs() > 400) {
       if (pcaLock(20)) {
         for (uint8_t ch = 0; ch < 12; ch++) {
-           /* Hardcoded setPin to 0 */
-           uint8_t buf[5] = { (uint8_t)(0x06 + 4 * ch), 0, 0, (uint8_t)(4096 & 0xFF), (uint8_t)(4096 >> 8) };
-           i2c_master_write_to_device(PCA_I2C_PORT, 0x40, buf, 5, pdMS_TO_TICKS(8));
+           /* Hardcoded setPin to 0 over bit-bang I2C */
+           const uint8_t buf[5] = { (uint8_t)(0x06 + 4 * ch), 0, 0, (uint8_t)(4096 & 0xFF), (uint8_t)(4096 >> 8) };
+           pcaBB_writeBytes(PCA_ADDR, buf, sizeof(buf));
         }
         pcaUnlock(true);
 #if ULTRA_ENABLE_WIFI
@@ -952,13 +1057,12 @@ static bool pcaI2C_setPin(uint8_t ch, uint16_t val) {
   buf[3] = off;
   buf[4] = off >> 8;
 
-  const esp_err_t err = i2c_master_write_to_device(
-      PCA_I2C_PORT, 0x40, buf, 5, pdMS_TO_TICKS(PCA_I2C_TIMEOUT_MS));
+  const bool ok = pcaBB_writeBytes(PCA_ADDR, buf, sizeof(buf));
 
-  if (err != ESP_OK) {
+  if (!ok) {
     const uint32_t now_ms = millis();
     g_pca_err_count = g_pca_err_count + 1;
-    g_pca_last_err = (int32_t)err;
+    g_pca_last_err = -1;
     g_pca_bus_degraded = true;
     if (g_pca_bad_since_ms == 0) {
       g_pca_bad_since_ms = now_ms ? now_ms : 1;
@@ -975,7 +1079,7 @@ static bool pcaI2C_setPin(uint8_t ch, uint16_t val) {
     return false;
   }
 
-  g_pca_fail_count = 0;
+  if (g_pca_fail_count > 0) g_pca_fail_count--;
   g_pca_bad_since_ms = 0;
   g_pca_bus_degraded = false;
   g_pca_bus_fault = false;
@@ -1120,6 +1224,9 @@ static void calibrateGyroBias() {
     }
     g_yaw = 0.0f;
     g_yaw_last_us = micros();
+#if USE_SPI_GYRO
+    gyroFlushFIFO();
+#endif
     char calib_msg[140];
     snprintf(calib_msg, sizeof(calib_msg),
              "Gyro bias=%.5f rad/s (%.3f deg/s) up=(%.3f,%.3f,%.3f) [g=%d/%d a=%d/%d]",
@@ -1152,6 +1259,9 @@ static void calibrateGyroBias() {
   g_gyro_bias_x = g_gyro_bias_y = 0.0f;
   g_yaw = 0.0f;  /* heading reference = boot heading; correct ONLY at power-on */
   g_yaw_last_us = micros();
+#if USE_SPI_GYRO
+  gyroFlushFIFO();
+#endif
   /* Report calibration result to the web console once WiFi is up */
   char calib_msg[90];
   snprintf(calib_msg, sizeof(calib_msg), "Gyro bias=%.5f rad/s (%.3f deg/s)  MPU=%s [%d/%d ok]",
@@ -1299,6 +1409,9 @@ static void recalibrateBiasOnly() {
     g_gyro_z_bias = new_bias;
     /* g_yaw intentionally NOT reset - car may be at a non-zero heading. */
     /* g_yaw_last_us intentionally NOT reset - preserves dt continuity. */
+#if USE_SPI_GYRO
+    gyroFlushFIFO();
+#endif
     return;
   }
   
@@ -1308,70 +1421,137 @@ static void recalibrateBiasOnly() {
 #endif /* ULTRA_ENABLE_WIFI */
 
 
-/* ── Fix 2: Non-blocking ranging — fires TRIG only; echo is captured in integer-only ISR ─
- * Drains captured microsecond pulse widths in Core 1 non-ISR context (FPU-safe), applies
- * straight-drive single-ping teleport-spike rejection, and pings one sensor every 30ms
- * (150ms full 5-sensor sweep vs 250ms previously, matching US_ECHO_TIMEOUT_US=25ms). */
+/* ── Non-blocking ranging — fires TRIG only; echo is captured in integer-only ISR ──────
+ * Interleaves US_FRONT in a 6-slot schedule {F, L, R, F, FL, FR} at 35ms/slot:
+ *   - US_FRONT refreshes every 105ms; L/R/FL/FR refresh every 210ms with wide beam separation.
+ *   - Two-ping agreement filters single-ping dips/outliers on all sensors and double-bounces on F.
+ *   - Diagonals (FL/FR) promote to 1.00m immediately on timeout (never freeze phantom obstacles);
+ *     sides (L/R) and close front (F<=0.25m) debounce 1 timeout before promoting to 1.00m. */
 static void serviceRanging(uint32_t now_ms) {
-  static uint32_t s_last_trig_ms = 0;
-  static uint32_t s_last_trig_us = 0;
-  static bool     s_spike_pending[US_COUNT] = {};
+  enum PendingKind : uint8_t { PEND_NONE = 0, PEND_DIP = 1, PEND_UP = 2 };
+  static uint32_t    s_last_trig_ms = 0;
+  static uint32_t    s_last_trig_us = 0;
+  static PendingKind s_pending_kind[US_COUNT] = {};
+  static float       s_pending_m[US_COUNT]    = {};
+  static uint8_t     s_timeout_count[US_COUNT] = {};
 
   const uint32_t now_us = micros();
   for (int s = 0; s < US_COUNT; s++) {
     bool ready = false;
     uint32_t dur = 0;
     bool timed_out = false;
+    bool had_short_pulse = false;
 
     portDISABLE_INTERRUPTS();
     if (g_echo_ready[s]) {
       ready = true;
       dur = g_echo_dur_us[s];
       g_echo_ready[s] = false;
+      g_echo_short_pulse[s] = false;
     } else if ((g_echo_pending[s] && (uint32_t)(now_us - g_echo_rise_us[s]) > US_ECHO_TIMEOUT_US) ||
                (g_active_sensor == s && s_last_trig_us != 0 && (uint32_t)(now_us - s_last_trig_us) > US_ECHO_TIMEOUT_US + 3000UL)) {
       g_echo_pending[s] = false;
+      had_short_pulse = g_echo_short_pulse[s];
+      g_echo_short_pulse[s] = false;
       if (g_active_sensor == s) g_active_sensor = -1;
       timed_out = true;
     }
     portENABLE_INTERRUPTS();
 
+    const bool fast_in_place_turn = (fabsf(g_curr_cmd_lin) < 0.05f) && (fabsf(g_curr_cmd_ang) >= 0.25f);
+    const bool spike_guard_active = (g_mapping || g_nav_mode || fabsf(g_curr_cmd_lin) > 0.05f) &&
+                                    !fast_in_place_turn;
+    const float cache = g_range_cache_m[s];
+
     if (ready) {
+      s_timeout_count[s] = 0;
       float m = (float)dur * 0.0001715f; /* us * 0.0343 cm/us / 2 / 100 cm/m */
       if (m < 0.02f)              m = ULTRA_RANGE_WALL_M;
       if (m > ULTRA_RANGE_OPEN_M) m = ULTRA_RANGE_OPEN_M;
 
-      /* Straight-drive single-ping teleport-spike guard: reject one-off acoustic/EMI
-       * dips (e.g. >=0.45m -> <=0.20m in one cycle); requires 2 consecutive pings. */
-      const bool linear_driving = (fabsf(g_curr_cmd_lin) > 0.05f);
-      if (linear_driving && !s_spike_pending[s] && g_range_cache_m[s] >= 0.45f && m <= 0.20f) {
-        s_spike_pending[s] = true;
+      /* Symmetric 2-ping agreement for sudden dips (all sensors) and close-front
+       * double-bounce upward jumps (F <= 0.20m -> >= 0.35m while driving forward).
+       * Kept active even when open space (1.00m) came from timeouts, so single-ping
+       * stray/crosstalk echoes in open space cannot falsely drop side readings. */
+      const float drop = cache - m;
+      const bool sudden_dip = (m <= 0.28f && drop >= 0.10f) ||
+                              (m <= 0.55f && drop >= 0.25f) ||
+                              (cache >= 0.70f && m <= 0.55f);
+      const bool front_up_jump = (s == US_FRONT) && (fabsf(g_curr_cmd_lin) > 0.05f) &&
+                                 (cache <= 0.20f) && (m >= 0.35f);
+
+      if (spike_guard_active && sudden_dip) {
+        const bool same_dip = (s_pending_kind[s] == PEND_DIP) &&
+                              (fabsf(m - s_pending_m[s]) <= 0.12f || (m <= 0.28f && s_pending_m[s] <= 0.28f));
+        if (same_dip) {
+          s_pending_kind[s] = PEND_NONE;
+          g_range_cache_m[s] = m;
+        } else {
+          s_pending_kind[s] = PEND_DIP;
+          s_pending_m[s] = m;
+        }
+      } else if (spike_guard_active && front_up_jump) {
+        if (s_pending_kind[s] == PEND_UP && s_pending_m[s] >= 0.35f) {
+          s_pending_kind[s] = PEND_NONE;
+          g_range_cache_m[s] = m;
+        } else {
+          s_pending_kind[s] = PEND_UP;
+          s_pending_m[s] = m;
+        }
       } else {
-        s_spike_pending[s] = false;
+        s_pending_kind[s] = PEND_NONE;
         g_range_cache_m[s] = m;
       }
     } else if (timed_out) {
-      s_spike_pending[s] = false;
-      g_range_cache_m[s] = ULTRA_RANGE_OPEN_M;
+      if (had_short_pulse && spike_guard_active && cache <= 0.25f) {
+        /* 60..150us contact echo while already <= 0.25m from obstacle: confirm on 2nd ping
+         * as wall contact (0.02m) instead of promoting <=2.5cm blind zone to 1.00m open! */
+        s_timeout_count[s] = 0;
+        if (s_pending_kind[s] == PEND_DIP && s_pending_m[s] <= 0.05f) {
+          s_pending_kind[s] = PEND_NONE;
+          g_range_cache_m[s] = 0.02f;
+        } else {
+          s_pending_kind[s] = PEND_DIP;
+          s_pending_m[s] = 0.02f;
+        }
+      } else {
+        s_pending_kind[s] = PEND_NONE;
+        const bool is_side = (s == US_LEFT || s == US_RIGHT);
+        const bool hold_timeout = spike_guard_active &&
+                                  ((is_side && cache < 0.60f && s_timeout_count[s] < 1) ||
+                                   (s == US_FRONT && cache <= 0.25f && s_timeout_count[s] < 1));
+        if (hold_timeout) {
+          s_timeout_count[s]++;
+        } else {
+          s_timeout_count[s] = 0;
+          g_range_cache_m[s] = ULTRA_RANGE_OPEN_M;
+        }
+      }
     }
   }
 
-  /* Trigger next round-robin sensor every 30ms once current echo window has completed. */
-  if (s_last_trig_ms == 0 || (uint32_t)(now_ms - s_last_trig_ms) >= 30UL) {
+  /* Trigger next sensor every 35ms in interleaved schedule {F, L, FR, F, R, FL}
+   * (105ms US_FRONT rate, 210ms for L/R/FL/FR, 105ms separation between L<->R and FL<->FR
+   * to prevent cross-talk / late room echoes, 7ms guard over 28ms timeout window). */
+  static const int kUsSchedule[6] = {
+    US_FRONT, US_LEFT, US_FRONT_RIGHT, US_FRONT, US_RIGHT, US_FRONT_LEFT
+  };
+  if (s_last_trig_ms == 0 || (uint32_t)(now_ms - s_last_trig_ms) >= 35UL) {
     s_last_trig_ms = now_ms;
     s_last_trig_us = now_us;
-    const int i = g_range_rr;
+    const int i = kUsSchedule[g_range_rr];
     portDISABLE_INTERRUPTS();
-    g_echo_pending[i] = false;
-    g_echo_ready[i]   = false;
-    g_active_sensor   = i; /* Open the ISR gate for this specific sensor */
+    g_echo_pending[i]     = false;
+    g_echo_ready[i]       = false;
+    g_echo_short_pulse[i] = false;
+    g_active_sensor       = i; /* Open the ISR gate for this specific sensor */
     portENABLE_INTERRUPTS();
     digitalWrite(US_TRIG[i], LOW);
     delayMicroseconds(3);
     digitalWrite(US_TRIG[i], HIGH);
     delayMicroseconds(10);
     digitalWrite(US_TRIG[i], LOW);
-    g_range_rr = (i + 1) % US_COUNT;
+    g_range_rr = (g_range_rr + 1) % 6;
   }
 }
 
@@ -1379,6 +1559,67 @@ static void serviceRanging(uint32_t now_ms) {
 static float hal_read_distance_m(ultra_sensor_id_t sensor) {
   return (sensor >= 0 && sensor < US_COUNT) ? g_range_cache_m[sensor] : ULTRA_RANGE_OPEN_M;
 }
+
+#if USE_SPI_GYRO
+/* Drain buffered 100Hz gyro frames from BMI323 2KB FIFO (max 341 frames = 3.41s)
+ * after a CPU stall (>80ms), returning total integrated yaw delta in radians. */
+static bool integrateGyroFIFO_onFreeze(float gyro_scale, float &dyaw_out, uint16_t &frames_out) {
+  dyaw_out = 0.0f;
+  frames_out = 0;
+  if (!g_imu_ok) return false;
+
+  const uint16_t fill_words = gyroSPI_readWord(BMI323_REG_FIFO_FILL) & 0x07FF;
+  if (fill_words < 3 || fill_words >= 1020) {
+    gyroFlushFIFO();
+    return false;
+  }
+
+  const uint16_t n_frames = fill_words / 3;
+  const float scale = (float)M_PI / (180.0f * 131.072f);
+  constexpr float kFrameDt = 0.010f; /* BMI323_GYR_CONFIG = 100 Hz ODR */
+
+  g_imu_spi.beginTransaction(kImuSPI);
+  digitalWrite(IMU_SPI_CS, LOW);
+  g_imu_spi.transfer(BMI323_REG_FIFO_DATA | 0x80);
+  g_imu_spi.transfer(0); /* dummy byte */
+
+  float accum_dyaw = 0.0f;
+  uint16_t valid = 0;
+  for (uint16_t i = 0; i < n_frames; ++i) {
+    const uint8_t x_lo = g_imu_spi.transfer(0);
+    const uint8_t x_hi = g_imu_spi.transfer(0);
+    const uint8_t y_lo = g_imu_spi.transfer(0);
+    const uint8_t y_hi = g_imu_spi.transfer(0);
+    const uint8_t z_lo = g_imu_spi.transfer(0);
+    const uint8_t z_hi = g_imu_spi.transfer(0);
+    const int16_t rx = (int16_t)((uint16_t)x_lo | ((uint16_t)x_hi << 8));
+    const int16_t ry = (int16_t)((uint16_t)y_lo | ((uint16_t)y_hi << 8));
+    const int16_t rz = (int16_t)((uint16_t)z_lo | ((uint16_t)z_hi << 8));
+    if (rx == INT16_MIN || ry == INT16_MIN || rz == INT16_MIN) continue;
+
+    const float gx = (float)rx * scale;
+    const float gy = (float)ry * scale;
+    const float gz = (float)rz * scale;
+    const float raw_yaw_rate = g_tilt_comp_enabled
+                                 ? (gx * g_up_x + gy * g_up_y + gz * g_up_z)
+                                 : gz;
+    const float rate = (raw_yaw_rate - g_gyro_z_bias) * gyro_scale;
+    const float frame_dyaw = GYRO_Z_SIGN * rate * kFrameDt;
+    if (fabsf(rate) <= 10.0f && fabsf(frame_dyaw * 57.2958f) <= 5.0f) {
+      accum_dyaw += frame_dyaw;
+      ++valid;
+    }
+  }
+  digitalWrite(IMU_SPI_CS, HIGH);
+  g_imu_spi.endTransaction();
+  gyroFlushFIFO();
+
+  if (valid == 0) return false;
+  dyaw_out = accum_dyaw;
+  frames_out = valid;
+  return true;
+}
+#endif
 
 static float hal_read_yaw_rad(void) {
   if (g_imu_ok) {
@@ -1422,20 +1663,25 @@ static float hal_read_yaw_rad(void) {
     g_last_yaw_dt_s          = raw_dt;
     const bool zoh_mid_turn  = zoh_active && (fabsf(g_curr_cmd_ang) > 0.01f);
 
-    /* ── FIX 1 + FIX 2: DT_OVERRUN — skip integration + engage ZOH hold ────────────────
-     *
-     * WHAT HAPPENS DURING A FREEZE:
-     *   If Core 1 stalls for >80ms, `dt` accumulates the whole gap while `gz` reflects
-     *   only the angular rate at wake-up (after the car may have slowed or stopped).
-     *   Integrating `gz * huge_dt` or retroactive `s_last_good_rate * huge_dt` injects
-     *   phantom yaw offset that rotates the heading reference.
-     *
-     * FIX:
-     *   When dt > 80ms, force dt = 0.0f before `g_yaw += ...` so this stale interval is
-     *   skipped, and mark ZOH active in telemetry. Keeping dt sane also requires that
-     *   normal loop ticks stay <80ms and g_yaw_last_us is reset after intentional pauses. */
+    bool fifo_recovered = false;
+    float fifo_dyaw = 0.0f;
+    uint16_t fifo_frames = 0;
+
     if (dt_overrun) {
+#if USE_SPI_GYRO
+      ultra_config_t cfg_fifo;
+      ultra_get_config(&cfg_fifo);
+      const float gscale = (cfg_fifo.imu_gyro_scale >= 0.5f && cfg_fifo.imu_gyro_scale <= 1.5f)
+                               ? cfg_fifo.imu_gyro_scale : 1.0f;
+      if (integrateGyroFIFO_onFreeze(gscale, fifo_dyaw, fifo_frames)) {
+        fifo_recovered = true;
+      }
+#endif
       dt = 0.0f;
+    } else {
+#if USE_SPI_GYRO
+      gyroFlushFIFO();
+#endif
     }
 
     if (zoh_active) {
@@ -1496,7 +1742,7 @@ static float hal_read_yaw_rad(void) {
     }
 
     s_yaw_prev = g_yaw;
-    g_yaw += GYRO_Z_SIGN * rate * dt;
+    g_yaw += fifo_recovered ? fifo_dyaw : (GYRO_Z_SIGN * rate * dt);
     while (g_yaw >  (float)M_PI) g_yaw -= 2.0f * (float)M_PI;
     while (g_yaw <= -(float)M_PI) g_yaw += 2.0f * (float)M_PI;
 
@@ -1504,7 +1750,7 @@ static float hal_read_yaw_rad(void) {
     while (dyaw_rad >  (float)M_PI) dyaw_rad -= 2.0f * (float)M_PI;
     while (dyaw_rad <= -(float)M_PI) dyaw_rad += 2.0f * (float)M_PI;
     const float dyaw_deg = dyaw_rad * 57.2958f;
-    const bool  yaw_jump = (fabsf(dyaw_deg) > 5.0f);   /* >5° in one 50ms tick is physically impossible */
+    const bool  yaw_jump = !fifo_recovered && (fabsf(dyaw_deg) > 5.0f);   /* >5° in one 50ms tick is physically impossible */
 
     if (yaw_jump) {
       /* CRITICAL FIX: Discard and revert the jump!
@@ -1565,9 +1811,15 @@ static float hal_read_yaw_rad(void) {
       if (now_dt_ms - s_last_dt_warn_ms >= 250) {
         s_last_dt_warn_ms = now_dt_ms;
         char amsg[160];
-        snprintf(amsg, sizeof(amsg),
-                 "[DT_SKIP] dt=%.3fs (>80ms) — integration skipped (ZOH hold)  yaw=%.2fdeg  gz=%s  rate=%.4f  cmd_ang=%.3f  spi_frozen=%u",
-                 raw_dt, g_yaw * 57.2958f, zoh_active ? "NAN(ZOH)" : "ok", rate, g_curr_cmd_ang, (unsigned)g_gyro_fail_count);
+        if (fifo_recovered) {
+          snprintf(amsg, sizeof(amsg),
+                   "[FIFO_RECOVER] dt=%.3fs (>80ms) — integrated %u BMI323 FIFO frames (Δyaw=%.2fdeg)  yaw=%.2fdeg",
+                   raw_dt, (unsigned)fifo_frames, fifo_dyaw * 57.2958f, g_yaw * 57.2958f);
+        } else {
+          snprintf(amsg, sizeof(amsg),
+                   "[DT_SKIP] dt=%.3fs (>80ms) — integration skipped (ZOH hold)  yaw=%.2fdeg  gz=%s  rate=%.4f  cmd_ang=%.3f  spi_frozen=%u",
+                   raw_dt, g_yaw * 57.2958f, zoh_active ? "NAN(ZOH)" : "ok", rate, g_curr_cmd_ang, (unsigned)g_gyro_fail_count);
+        }
         webLog("warn", "GYRO_WARN", amsg);
       }
     }
@@ -1605,9 +1857,6 @@ static float hal_read_odom_m(void) {
   g_odom_left_last    = lnow;
   g_odom_last_tot     = lnow;
   const uint32_t d_eff = dl;
-  if (dl == 0 && fabsf(g_curr_cmd_lin) < 1e-4f) {
-    g_drive_sign = 0; /* wheels at full rest: clear coasting sign */
-  }
 #else
   const uint32_t lnow = g_left_pulses;
   const uint32_t rnow = g_right_pulses;
@@ -1620,9 +1869,6 @@ static float hal_read_odom_m(void) {
   uint32_t d_eff;
   if (dl == 0 && dr == 0) {
     d_eff = 0;                          /* both stopped */
-    if (fabsf(g_curr_cmd_lin) < 1e-4f) {
-      g_drive_sign = 0;                 /* wheels at full rest: clear coasting sign */
-    }
   } else if (dl == 0) {
     d_eff = dr;                         /* left silent */
   } else if (dr == 0) {
@@ -1635,6 +1881,18 @@ static float hal_read_odom_m(void) {
     d_eff = (dl + dr) >> 1u;            /* normal average */
   }
 #endif
+
+  /* Hold g_drive_sign during post-stop deceleration coasting so slow-tick pulses
+   * (>50 ms apart on low-CPR discs) are integrated instead of dropped on the first
+   * zero-delta tick. Only clear once wheels have been quiet for >= 400 ms with lin == 0
+   * (pure in-place turns already clear g_drive_sign = 0 in hal_set_velocity/turn). */
+  static uint32_t s_last_lin_motion_ms = 0;
+  const uint32_t odom_now_ms = millis();
+  if (d_eff > 0 || fabsf(g_curr_cmd_lin) >= 1e-4f) {
+    s_last_lin_motion_ms = odom_now_ms;
+  } else if ((uint32_t)(odom_now_ms - s_last_lin_motion_ms) >= 400UL) {
+    g_drive_sign = 0; /* wheels at full rest: clear coasting sign */
+  }
 
   ultra_config_t c;
   ultra_get_config(&c);
@@ -1885,7 +2143,7 @@ static void hal_set_velocity(float linear_mps, float angular_radps) {
    * Using an effective skid-steer multiplier of 3.0 provides genuine, progressive
    * differential torque (15-30 PWM counts delta on inner wheels at moderate steering)
    * while keeping outer wheels clamped to linear_mps. */
-  const float skid_steer_mult = 3.0f;
+  const float skid_steer_mult = 1.8f;
   const float half_diff = ang_hw * (wb * 0.5f) * skid_steer_mult;
   const float v_fast    = fabsf(eff_lin) + fabsf(half_diff);
   const float scale     = (v_fast > 1e-4f) ? (fabsf(eff_lin) / v_fast) : 1.0f;
@@ -2106,7 +2364,7 @@ static uint32_t g_jog_until = 0; /* dead-man: jog expires if not refreshed */
   XB(use_proportional_turn) XB(pose_anchored_blocks) XF(lattice_phase_clamp_m) XF(realign_yaw_threshold_deg)                 \
   XF(reaim_yaw_threshold) XU(reaim_lookahead_cells) XF(min_safe_dist) XF(min_safe_dist_side)       \
   XF(min_safe_dist_front) XF(corner_front_block_max_m) XF(iterable_dist) XF(iterable_dist_find_space) XU(side_confirm_ticks) XF(find_space_overshoot_m)    \
-  XF(reentry_hysteresis) XF(commit_roundoff) XF(overshoot_ignore_ratio)                        \
+  XF(reentry_hysteresis) XF(commit_roundoff) XF(commit_wobble_m) XF(overshoot_ignore_ratio)       \
   XF(forward_brake_margin_m) XF(step_down_brake_margin_m) XF(reverse_brake_margin_m) XF(wall_near_dist) XF(turn_front_margin)   \
   XF(free_max_side_dist) XF(parallel_extra_margin) XF(corner_front_block_max)                      \
   XF(motor_left_trim) XF(motor_right_trim)                                                         \
@@ -2138,6 +2396,12 @@ static void configToJson(const ultra_config_t &c, JsonObject o) {
 #undef XI
 }
 
+static inline void recomputeMetresPerTick(ultra_config_t &c) {
+  if (c.encoder_ticks_per_rev > 0 && c.distance_per_rev_m > 0.0f) {
+    c.metres_per_tick = c.distance_per_rev_m / (float)c.encoder_ticks_per_rev;
+  }
+}
+
 static void jsonToConfig(JsonObjectConst o, ultra_config_t &c) {
 #define XF(n) c.n = o[#n] | c.n;
 #define XU(n) c.n = o[#n] | c.n;
@@ -2148,6 +2412,10 @@ static void jsonToConfig(JsonObjectConst o, ultra_config_t &c) {
 #undef XU
 #undef XB
 #undef XI
+
+  /* Always derive metres_per_tick from distance_per_rev_m / encoder_ticks_per_rev so
+   * updating ticks-per-rev or wheel circumference takes effect immediately without drift. */
+  recomputeMetresPerTick(c);
 
   if (c.turn_creep_zone > 3.14159f) {
     /* If user entered in degrees (e.g. 15.0 deg), convert to radians */
@@ -2933,6 +3201,16 @@ static void webBegin() {
     g_mapping = false;
     r->send(200, "application/json", "{\"ok\":true,\"msg\":\"E-stop latched\"}");
   });
+  g_server.on("/reset", HTTP_POST, [](AsyncWebServerRequest *r) {
+    ultra_estop();
+    cutAllMotorPwm();
+    g_mapping = false;
+    g_hy_active = false;
+    g_nav_mode = false;
+    g_calib_active = false;
+    r->send(200, "application/json", "{\"ok\":true,\"msg\":\"Rebooting ESP...\"}");
+    g_should_reboot = true;
+  });
   g_server.on("/config/export", HTTP_GET, [](AsyncWebServerRequest *r) {
     ultra_config_t c;
     ultra_get_config(&c);
@@ -3063,13 +3341,8 @@ void setup() {
   /* MPU6050 Bit-Bang I2C Init (pins configured inside gyroInit) */
 #endif
 
-  /* PCA9685 I2C init on Wire1 */
-  Wire1.begin(PCA_SDA, PCA_SCL);
-  Wire1.setClock(50000);
-  g_pca.begin();
-  g_pca.setOscillatorFrequency(27000000);
-  g_pca.setPWMFreq(PCA_FREQ);
-  pcaI2C_install(true); /* hand off Wire1 to ESP-IDF for 8ms timeout enforcement */
+  /* PCA9685 pure software bit-bang I2C init on (PCA_SDA, PCA_SCL) */
+  pcaI2C_install(true);
 
   /* Zero all motor channels explicitly for a clean known state. */
   for (uint8_t ch = 0; ch <= 11; ch++)
@@ -3120,11 +3393,12 @@ void setup() {
       nvs.end();
       if (n == sizeof(ultra_config_t) && stored.motor_fl_max_pwm > 0.0f) {
         cfg = stored;
-        /* Force these advanced features OFF on boot (per user request) */
+        /* Keep explore/slip/wall_snap OFF by default for mapper & nav */
         cfg.explore_unknown_enabled = false;
         cfg.wall_snap_enable = false;
+        cfg.wall_snap_front = false;
         cfg.slip_ff_enable = false;
-        cfg.wall_snap_hard_mode = false; /* User explicitly disabled wall_snap_hard_mode */
+        cfg.wall_snap_hard_mode = false;
         /* Force corrected tuning params so stale NVS blobs cannot re-introduce bugs.
          * When user saves from dashboard, these new values persist going forward. */
         if (stored.turn_creep_zone < 0.05f || stored.turn_creep_zone > 1.20f) {
@@ -3142,10 +3416,12 @@ void setup() {
         if (stored.imu_gyro_scale < 0.5f || stored.imu_gyro_scale > 1.5f) {
           cfg.imu_gyro_scale         = 1.0f;   /* multiplicative gyro sensitivity calibration */
         }
-        if (stored.find_space_overshoot_m < 0.05f || stored.find_space_overshoot_m > 0.50f) {
-          cfg.find_space_overshoot_m = 0.13f; /* default 13 cm past corner before turning in FIND_SPACE */
+        cfg.find_space_overshoot_m = 0.13f; /* force 13 cm past corner before turning in FIND_SPACE (override stale NVS 0.20m) */
+        /* Upgrade stale 0.05 creep velocity to 0.075 so corner turns don't stall, while letting
+         * dashboard-tuned values in [0.055, 0.25] persist across reboots. */
+        if (stored.turn_creep_vel <= 0.052f || stored.turn_creep_vel > 0.25f) {
+          cfg.turn_creep_vel         = 0.075f;
         }
-        cfg.turn_creep_vel           = 0.05f; /* force safe creep to prevent brownouts on overshoot reversal */
         cfg.corner_front_block_max_m = 0.50f;  /* was 1.0m — diagonal triggered at 90cm */
         cfg.parallel_extra_margin    = 0.05f;  /* was 0.20m — L/R walls marked at 50cm */
         cfg.obstacle_confirm_ticks   = 8;
@@ -3165,6 +3441,17 @@ void setup() {
         cfg.motor_rl_stop_delay_ms   = 0.0f;
         cfg.motor_fr_stop_delay_ms   = 0.0f;
         cfg.motor_rr_stop_delay_ms   = 0.0f;
+        /* Cap stale NVS speed & rear max PWM to match real chassis traction (Fix 1),
+         * while letting lower dashboard-tuned values persist across reboots. */
+        if (stored.speed_mps >= 0.45f) {
+          cfg.speed_mps = 0.25f;
+        }
+        if (stored.motor_rl_max_pwm >= 190.0f) {
+          cfg.motor_rl_max_pwm = 140.0f;
+        }
+        if (stored.motor_rr_max_pwm >= 190.0f) {
+          cfg.motor_rr_max_pwm = 140.0f;
+        }
         DEBUG_PRINTLN("  NVS: motor curves + config restored from flash.");
       } else {
         DEBUG_PRINTLN("  NVS: no valid saved config found — using defaults.");
@@ -3184,6 +3471,7 @@ void setup() {
   cfg.map_size = 64; /* arena side length — alloc happens lazily on map_start, not at boot */
   cfg.mapping_mode = ULTRA_MODE_IDLE; /* boot idle; start mapping from the dashboard ("start"
                                        * -> map_start). Keeps the car still during calibration. */
+  recomputeMetresPerTick(cfg);
   if (cfg.metres_per_tick == 0.0f) {
     cfg.metres_per_tick = ENC_METRES_PER_TICK;
   }
@@ -3278,6 +3566,7 @@ static void pcaServiceFaults(uint32_t now_ms) {
   static uint32_t s_last_warn_log_ms = 0;
   static uint32_t s_logged_errs = 0;
   static uint32_t s_logged_reinstalls = 0;
+  static uint32_t s_reinstalls_at_degrade = 0;
 
   const bool degraded = g_pca_bus_degraded;
   const bool fault = g_pca_bus_fault;
@@ -3285,6 +3574,9 @@ static void pcaServiceFaults(uint32_t now_ms) {
   const uint32_t reinstalls = g_pca_reinstall_count;
 
   if (degraded && (!s_was_degraded || (uint32_t)(now_ms - s_last_warn_log_ms) >= 1000UL)) {
+    if (!s_was_degraded) {
+      s_reinstalls_at_degrade = reinstalls;
+    }
     s_last_warn_log_ms = now_ms;
 #if ULTRA_ENABLE_WIFI
     char msg[128];
@@ -3301,17 +3593,39 @@ static void pcaServiceFaults(uint32_t now_ms) {
     s_logged_reinstalls = reinstalls;
     s_was_degraded = true;
   } else if (!degraded && s_was_degraded) {
+    /* Only force chip re-init if the PCA9685 actually dropped into SLEEP=1 (brownout/POR)
+     * or fails a MODE1 read; sleeping/restarting an awake chip mid-drive disrupts PWM. */
+    bool need_reinit = false;
+    if (reinstalls == s_reinstalls_at_degrade) {
+      uint8_t mode1 = 0;
+      const bool locked = pcaLock(30);
+      if (!locked) {
+        need_reinit = true;
+      } else {
+        const bool read_ok = pcaBB_readReg8(PCA_ADDR, 0x00, mode1);
+        pcaUnlock(locked);
+        if (!read_ok || (mode1 & 0x10) != 0) {
+          need_reinit = true;
+        }
+      }
+    }
+    if (need_reinit) {
+      pcaI2C_install(true);
+    }
+    g_motor_coast_latched = false;
+    g_motor_brake_latched = false;
+    const uint32_t rec_now = g_pca_reinstall_count;
 #if ULTRA_ENABLE_WIFI
     char msg[96];
     snprintf(msg, sizeof(msg),
              "[PCA_I2C] Motor bus recovered cleanly (total_rec=%lu)",
-             (unsigned long)reinstalls);
+             (unsigned long)rec_now);
     webLog("info", "SYS", msg);
 #endif
     s_was_degraded = false;
     s_fault_halted = false;
     s_logged_errs = errs;
-    s_logged_reinstalls = reinstalls;
+    s_logged_reinstalls = rec_now;
   }
 
   if (fault && !s_fault_halted) {
@@ -3483,6 +3797,9 @@ void loop() {
   if (now - g_last_tick_ms < 50) {
     return;
   }
+
+  /* Drain yaw/FIFO BEFORE FREEZE_RECOVER so gyroInit() never discards buffered stall frames. */
+  hal_read_yaw_rad();
 
   /* Fix 5: Motor driver keepalive + gyro reinit after a large loop freeze.
    * If the main loop was blocked for > 500ms (OTA, flash write, rare WiFi stall),
@@ -3861,18 +4178,37 @@ void loop() {
         g_last_recal_ms = now;
         break;
       }
-      /* Opportunistic recalibration at NEXT_ROW (state 5) if >=15s since last recal,
-       * or standard periodic fallback every GYRO_RECAL_INTERVAL_MS (30s). */
       ultra_status_t st;
-      const bool in_next_row = ultra_get_status(&st) && (st.state == 5) && (now - g_last_recal_ms >= 15000UL);
+      const bool have_st = ultra_get_status(&st);
+      /* In NAV mode, do not arm recal while awaiting position, corner-aligning, idle,
+       * arrived, or stopped — otherwise a pending pause request ambushes the next nav_start. */
+      const bool nav_stationary_or_setup =
+          have_st && (st.mode == ULTRA_MODE_NAV) &&
+          (st.state == 0 /* AWAITING_POSITION */ || st.state == 1 /* CORNER_ALIGN */ ||
+           st.state == 2 /* IDLE */ || st.state == 8 /* ARRIVED */ || st.state == 11 /* STOPPED */);
+      if (nav_stationary_or_setup) {
+        g_last_recal_ms = now;
+        break;
+      }
+      /* Opportunistic recalibration (>=15s since last recal):
+       *  - Mapping: NEXT_ROW (MapperState::NEXT_ROW == 5)
+       *  - Navigation: TURNING (NavState::TURNING == 4), which settles for wait_scan_ticks
+       *    completely still before entering PAUSED at checkPauseRequest(NavState::MOVING).
+       * Fallback: periodic timer every GYRO_RECAL_INTERVAL_MS (30s). */
+      const bool is_nav = have_st && (st.mode == ULTRA_MODE_NAV);
+      const bool in_opportunistic_boundary =
+          have_st && (now - g_last_recal_ms >= 15000UL) &&
+          (is_nav ? (st.state == 4 /* NavState::TURNING */)
+                  : (st.state == 5 /* MapperState::NEXT_ROW */));
       const bool timer_due = (now - g_last_recal_ms >= GYRO_RECAL_INTERVAL_MS);
-      if (in_next_row || timer_due) {
+      if (in_opportunistic_boundary || timer_due) {
         ultra_request_pause(); /* Ask FSM to park at next atomic block or turn boundary */
         s_recal = RecalState::PENDING;
         s_settle_start_ms = now;
 #if ULTRA_ENABLE_WIFI
-        webLog("info", "RECAL", in_next_row
-               ? "[GYRO_RECAL] Opportunistic recal at NEXT_ROW — requested FSM safe pause"
+        webLog("info", "RECAL", in_opportunistic_boundary
+               ? (is_nav ? "[GYRO_RECAL] Opportunistic recal at TURNING — requested FSM safe pause"
+                         : "[GYRO_RECAL] Opportunistic recal at NEXT_ROW — requested FSM safe pause")
                : "[GYRO_RECAL] Recal due (timer) — requested FSM safe pause at next block/turn");
 #endif
         DEBUG_PRINTLN("[RECAL] Recal due - requested FSM safe pause");
