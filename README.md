@@ -8,7 +8,7 @@
 [![Targets](https://img.shields.io/badge/Targets-Embedded%20MCU%20%7C%20ROS%202%20Humble%20%7C%20Desktop%20Sim-brightgreen)](#quick-start)
 [![Live Demo](https://img.shields.io/badge/Live%20Simulator-Try%20in%20Browser%20(30s)-0284c7)](https://patelvatsalb21.github.io/Ultrasonic-SLAM/)
 
-> [TIP]
+> [!TIP]
 > **Try Ultrasonic-SLAM in 30 Seconds (Zero Install):** Launch the **[Interactive WebAssembly Browser Simulator](https://patelvatsalb21.github.io/Ultrasonic-SLAM/)** running the exact `core/` C++17 engine—map ROS 2 rooms live, click cells for point-to-point navigation, drop surprise obstacles to watch real-time Dijkstra replanning, or upload your own `.txt` map.
 
 ### Real-Hardware Validation (`ESP32-4WD`, Bare-Metal MCU)
