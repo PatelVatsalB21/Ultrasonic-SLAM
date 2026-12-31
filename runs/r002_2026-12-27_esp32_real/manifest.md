@@ -13,28 +13,19 @@ End-to-end validation of [`core/`](../../core/) running **standalone on a bare-m
 - **Floor & Dimensions:** Glossy ceramic-tiled indoor bedroom (`14×12` active cells at `0.30 m/cell` ≈ `4.2 m × 3.6 m` bounding box).
 - **Real-World Obstacles & Features:**
   - Perimeter painted walls and dark wooden doorway corner (`CORNER_ALIGN` origin anchor) with a black granite threshold step
-  - Sliding wardrobe wall along the main corridor (with recessed toe-kick)
+  - Wardrobe wall along the main corridor (with recessed toe-kick)
   - Double bed frame forming an interior `~7×6` obstacle (`BED`) with slight upper-frame overhang, splitting the room before opening into a narrow corridor behind it
   - Stacked cardboard boxes (`BOX`) and panel in the far corner behind the bed
 
-### Room Preview (Annotated Map & Multiple Angles)
-
-<p align="center">
-  <img src="images/room_overview_annotated.png" alt="Real Bedroom Test Arena Annotated Map, Nav Path & Multi-Angle Viewpoints" width="900"/>
-</p>
-
-<details>
-<summary>Full-Resolution Bedroom Photos (4 Angles)</summary>
+### Room Preview (Multiple Angles)
 
 | Main Corridor (Doorway Anchor & Wardrobe) | Top-Down Main Corridor (`BED` ↔ Wardrobe) |
 | --- | --- |
-| <img src="../../docs/media/room/20261229_114532.jpg" alt="Real Bedroom Main Corridor Low Angle" width="430"/> | <img src="../../docs/media/room/20261229_114838.jpg" alt="Top-Down View of Main Corridor" width="430"/> |
+| <img src="../../docs/media/room/20261229_114532.jpg" alt="Real Bedroom Main Corridor Low Angle" width="430"/> | <img src="../../docs/media/room/20261229_114745.jpg" alt="Top-Down View of Main Corridor" width="430"/> |
 
 | Rear Corridor Behind Bed & Corner Boxes | Full Room Length (Bed, Wardrobe & Far Boxes) |
 | --- | --- |
 | <img src="../../docs/media/room/20261229_114903.jpg" alt="Top-Down View Behind Bed and Corner Boxes" width="430"/> | <img src="../../docs/media/room/20261229_114501.jpg" alt="Wide Side View of Bedroom Test Arena" width="430"/> |
-
-</details>
 
 ---
 
