@@ -13,7 +13,7 @@ Production hardware adapter and firmware for running [`core/`](../../core/) on a
 | Qty | Component | Role in Vehicle |
 | --- | --- | --- |
 | **1×** | **38-pin ESP32 DevKit (`esp32dev`)** | Dual-core MCU running `core/` at 20 Hz (Core 1) + Wi-Fi/WebSocket console (Core 0) |
-| **2×** | **DRV8871 H-Bridge Motor Drivers** | Dual-channel motor drive (Left pair & Right pair; upgraded from earlier L298N modules) |
+| **2×** | **DRV8871 H-Bridge Motor Drivers** | Dual-channel motor drive (Left pair & Right pair) |
 | **1×** | **PCA9685 (16-ch I2C PWM Expander)** | Isolates motor PWM generation onto a dedicated secondary I2C bus (`Wire1`, `0x40`, `1000 Hz`) |
 | **1×** | **BMI323 IMU** *(or MPU6050)* | 3-axis gyro yaw tracking (`USE_SPI_GYRO=1` for BMI323 SPI; `0` for MPU6050 I2C) |
 | **5×** | **HC-SR04 Ultrasonic Sensors** | Fixed 5-sensor ring (`0°`, `+45°`, `-45°`, `+90°`, `-90°`) polled round-robin |
@@ -24,6 +24,18 @@ Production hardware adapter and firmware for running [`core/`](../../core/) on a
 | **1×** | **3S 18650 Li-Ion Battery Pack + SPST Switch** | Main unregulated ~11.1–12.6V power source |
 
 > **Single-Encoder Configuration (`ENC_SINGLE_SIDE = 1`):** On the current car, only the **left encoder (`GPIO25`)** is wired; the right encoder (`GPIO32`) is physically disconnected. Leaving `ENC_SINGLE_SIDE=1` prevents floating-pin EMI on `GPIO32` from inflating odometry, and `hal_read_odom_m()` ignores encoder pulses during in-place turns (`g_drive_sign == 0`).
+
+### Physical Build & Motor-Shaft Encoder Placement
+
+| Top-Down PoC Chassis | Front Sensors vs. Protruding Wheels |
+| --- | --- |
+| <img src="../../docs/media/car/20261230_171737.jpg" alt="ESP32-4WD PoC Chassis Top-Down View" width="430"/> | <img src="../../docs/media/car/20261230_171748.jpg" alt="Front HC-SR04 Sensors and Protruding Wheels" width="430"/> |
+
+| Motor-Shaft Slotted Disc + LM393 Sensor | Rear-Left Shaft Encoder & Motor Wiring |
+| --- | --- |
+| <img src="../../docs/media/car/20261230_171447.jpg" alt="3D-Printed Slotted Encoder Disc on Motor Shaft" width="430"/> | <img src="../../docs/media/car/20261230_171520.jpg" alt="Rear-Left LM393 Optical Encoder Alignment" width="430"/> |
+
+*(Close-ups show the custom 3D-printed 11-slot encoder disc mounted directly on the motor shaft between the gearbox hex nut and the wheel, straddled by the LM393 IR fork sensor.)*
 
 ---
 
@@ -56,7 +68,7 @@ pio run -e esp32dev -t uploadfs
   - `USE_SPI_GYRO` (`0` = MPU6050 I2C, `1` = BMI323 SPI)
   - `USE_TILT_COMP_GYRO` (`1` = 3-axis tilt-compensated yaw, `0` = legacy Z-only)
   - `ENC_SINGLE_SIDE` (`1` = left encoder only, `0` = dual encoders)
-  - `ULTRA_ENABLE_WIFI` (`1` = SoftAP + Web UI enabled; set `0` for serial-only builds to save ~250 KB flash & ~40 KB RAM)
+  - `ULTRA_ENABLE_WIFI` (`1` = SoftAP + Web UI enabled; set `0` for serial-only builds to save `~413 KB` flash from the Wi-Fi/lwIP/WebServer/LittleFS/OTA stack and `~25 KB` static RAM plus dynamic SoftAP heap)
   - `IMU_SPI_HZ` (`1000000UL` default; lower to `500000` for noisy harnesses)
 
 ---
@@ -113,23 +125,13 @@ The firmware implements [`ultra_hal_t`](../../core/include/ultra_hal.h) and tick
 | Rear-Right (`L2`) | `CH4` | `CH5` |
 | Front-Right (`L2`) | `CH7` | `CH6` |
 
-*(DRV8871 uses 2 PWM inputs per motor: `IN1=PWM, IN2=0` forward; `IN1=0, IN2=PWM` reverse; `0, 0` coast; `4095, 4095` brake. Legacy `CH8–CH11` ENA/ENB channels are silenced to `0`.)*
-
----
-
-## 5. Electrical & Noise Hygiene Checklist
-
-- **Power Isolation:** Run `12V` battery power directly to the `DRV8871` motor drivers and `MP1584` buck input; feed regulated `5V` from `MP1584` to the ESP32 `5V/VIN`, `HC-SR04`, and logic HV rails. Return sensor/IMU grounds cleanly to the ESP32 star-ground, not through high-current motor returns.
-- **Decoupling & Motor Suppression:** Keep `100 nF` ceramic capacitors across each brushed motor's terminals, twist motor power leads, and place `100 nF` + `4.7–10 µF` decoupling close to the IMU supply pins.
-- **SPI Harness (`BMI323`):** Keep IMU wires short and away from motor leads/buck converters/sonar wiring. Do **not** put I2C pull-ups or ground capacitors on `SCK`/`MOSI`/`MISO`. If using cables >10–15 cm, pair each SPI signal with a dedicated ground conductor.
-- **Bring-up Verification:** Keep the car still at boot for gyro bias calibration, rotate **CCW** and verify yaw increases (`GYRO_Z_SIGN = +1.0f`), then verify 90° turns and calibration primitives from the Web Console before mapping.
-
-> **Historical Note:** [`updated_esp_32_car_tester_final_pinmap.ino`](updated_esp_32_car_tester_final_pinmap.ino) in this folder is an older direct-motor tester sketch excluded from PlatformIO builds and does not reflect the `PCA9685 + DRV8871` production wiring above.
+*(DRV8871 uses 2 PWM inputs per motor: `IN1=PWM, IN2=0` forward; `IN1=0, IN2=PWM` reverse; `0, 0` coast; `4095, 4095` brake.)*
 
 ---
 
 ## Related Documentation
 
+- [Real Hardware Validation (`r002_2026-12-27_esp32_real`)](../../runs/r002_2026-12-27_esp32_real/manifest.md)
 - [Main Repository README](../../README.md)
 - [Calibration Guide](../../docs/calibration.md)
 - [Application Note & C API Reference](../../docs/api-reference.md)

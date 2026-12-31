@@ -59,5 +59,5 @@ Once basic straight runs and 90° turns are repeatable:
 
 - [Configuration Reference](config-reference.md) — Full list of all `ultra_config_t` fields, defaults & FSM effects
 - [Application Note & API Reference](api-reference.md) — Using `ultra_apply_config()` for live tuning
-- [ESP32 Hardware Guide](hardware-esp32.md) — Reference car pins, IMU orientation & Web Console
+- [ESP32 Hardware Guide (`esp32_4wd_v1`)](../vehicles/esp32_4wd_v1/README.md) — Reference car BOM, GPIO pins, IMU orientation & Web Console
 - [Back to Main README](../README.md)

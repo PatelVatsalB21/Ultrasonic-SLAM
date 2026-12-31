@@ -98,5 +98,5 @@ Wi-Fi SoftAP (`UltraSLAM`) + the AsyncWebServer dashboard are enabled by default
 
 - [Architecture](architecture.md) — How `core/` decouples from hardware and simulators
 - [Application Note & API Reference](api-reference.md) — Integrate `core/` into your own project
-- [ESP32 Hardware Guide](hardware-esp32.md) — Wiring & pinout for `vehicles/esp32_4wd_v1`
+- [ESP32 Hardware Guide (`esp32_4wd_v1`)](../vehicles/esp32_4wd_v1/README.md) — Wiring, BOM & pinout for `vehicles/esp32_4wd_v1`
 - [Back to Main README](../README.md)

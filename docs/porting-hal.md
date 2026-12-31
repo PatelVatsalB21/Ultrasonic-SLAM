@@ -27,76 +27,28 @@ All **5 logical sensors** are required ([`ultra_sensor_id_t`](../core/include/ul
 
 ---
 
-## 2. Required Callbacks in `ultra_hal_t`
+## 2. HAL Contract (`ultra_hal_t`) & Minimal Integration
 
-| Callback | Units & Sign Convention | Notes |
-| --- | --- | --- |
-| `read_distance_m(user, sensor)` | Metres (`float`) | Non-blocking cached range for `0..4`. |
-| `read_yaw_rad(user)` | Radians in `(-π, π]`, **CCW positive** | REP-103 convention. Typically gyro-Z (or tilt-compensated gyro) fused with boot bias calibration. |
-| `read_odom_m(user)` | **Signed** metres since power-on | Increases moving forward, **decreases** in reverse. During in-place turns, forward distance should remain constant (`0` delta). |
-| `set_velocity(user, lin, ang)` | `lin` in `m/s`, `ang` in `rad/s` (CCW+) | Called once per tick. Map to your motor driver PWM/PID. |
+To keep the 20 Hz (`50 ms`) loop deterministic, `read_distance_m()` must return cached readings non-blockingly, `read_yaw_rad()` must be CCW-positive in `(-π, π]`, and `read_odom_m()` must return **signed** forward distance (increasing forward, decreasing in reverse, `0` delta during in-place turns).
 
----
-
-## 3. Optional Callbacks
-
-- `log_line(user, line)`: Non-blocking, non-allocating log sink (serial, ring buffer, or WebSocket).
-- `map_chunk(user, ...)` + `hybrid_can_send(user)` + `region_fetch(user, ...)`: Required only if using `ULTRA_MODE_MAP_HYBRID`.
-- `user`: Optional `void *` context pointer passed as the first argument to every callback above.
-
----
-
-## 4. Minimal Integration Loop
-
-```c
-#include "ultra_api.h"
-
-void setup() {
-  ultra_config_t cfg;
-  ultra_config_default(&cfg);
-
-  // Override chassis-specific geometry & calibration:
-  cfg.car_width_m = 0.26f;
-  cfg.car_length_m = 0.30f;
-  cfg.wheel_base_m = 0.24f;
-  cfg.oneblock_dist_m = 0.30f;
-  cfg.speed_mps = 0.25f;
-
-  ultra_hal_t hal = {0};
-  hal.read_distance_m = my_us_read_m;
-  hal.read_yaw_rad    = my_yaw_rad;
-  hal.read_odom_m     = my_odom_m;
-  hal.set_velocity    = my_drive_cmd;
-  hal.log_line        = my_log_sink; // optional
-
-  if (!ultra_begin(&cfg, &hal)) {
-    // Handle invalid args
-  }
-}
-
-void loop() {
-  static uint32_t last_ms = 0;
-  uint32_t now = millis();
-  if (now - last_ms >= ULTRA_TIMER_MS) { // 50 ms = 20 Hz
-    last_ms += ULTRA_TIMER_MS;
-    ultra_update();
-  }
-}
-```
+- **Full Callback Signatures, Types & Step-by-Step Lifecycle (`ultra_begin`, `ultra_update`, Hybrid callbacks):** see **[`docs/api-reference.md`](api-reference.md#3-ultra_halh--hardware-abstraction-callbacks-ultra_hal_t)**.
+- **Complete Runnable Starter Template:** see **[`examples/minimal_hal_example/`](../examples/minimal_hal_example)**.
 
 ### Compiler Requirement
-While [`ultra_api.h`](../core/include/ultra_api.h) is pure C-compatible (`extern "C"`), [`core/src/ultra_api.cpp`](../core/src/ultra_api.cpp) and the internal core headers compile as **C++17** (`-std=c++17` / `-std=gnu++17`).
+While [`ultra_api.h`](../core/include/ultra_api.h) exposes an `extern "C"` ABI, [`core/src/ultra_api.cpp`](../core/src/ultra_api.cpp) and the internal core headers compile as **C++17** (`-std=c++17` / `-std=gnu++17`).
 
 ---
 
-## 5. Minimum MCU & Memory Budget
+## 3. Minimum MCU & Memory Budget
 
-- **Target MCUs:** 32-bit microcontrollers with hardware `float` and C++17 toolchain support (e.g., **ESP32**, **ESP32-S3**, **RP2040**, **STM32F4+**, **Teensy 4.x**).
-- **8-bit AVR MCUs (Arduino Uno / Nano — 2 KB SRAM):** **Not supported**—the occupancy grid and exploration/Dijkstra scratch buffers exceed 2 KB SRAM.
+- **Target MCUs:** 32-bit microcontrollers with `float` support (hardware FPU recommended) and C++17 toolchain support (e.g., **ESP32**, **ESP32-S3**, **RP2040**, **STM32F4+**, **Teensy 4.x**).
+- **Static & Code Footprint (`core/`):** `~54 KB` compiled `.text`/`.rodata` + `~5 KB` static `.data`/`.bss` (plus standard `libc`).
 - **RAM Sizing (`ULTRA_MODE_MAP_OFFLINE`):**
-  - 2-bit packed grid uses `ceil((map_size * map_size) / 4)` bytes (e.g., `40 × 40` = `400 B`).
-  - Frontier exploration (`explore_unknown_enabled = true`) allocates the main scratch buffer (~`105 KB` at `map_size = 40`, which fits on a 320 KB ESP32 alongside Wi-Fi with headroom).
-  - If RAM is tight, either lower `cfg.map_size` or use **`ULTRA_MODE_MAP_HYBRID`** (`ultra_hybrid_begin()`), which holds only a `band_cols × 3` rolling row band on-device and streams chunks over `hal->map_chunk`.
+  - 2-bit packed grid uses `ceil((map_size * map_size) / 4)` bytes (`400 B` for `40 × 40`; `1,024 B` for `64 × 64`).
+  - Frontier exploration (`explore_unknown_enabled = true`) allocates `62 × map_size²` bytes of scratch (`99,200 B` / `~97 KB` at `map_size = 40`; `0 B` when `explore_unknown_enabled = false`).
+  - If RAM is tight, lower `cfg.map_size`, disable `explore_unknown_enabled`, or use **`ULTRA_MODE_MAP_HYBRID`** (`ultra_hybrid_begin()`), which holds only a `band_cols × 3` rolling row band (`ceil(band_cols × 3 / 4) + 2 × max(band_cols, 3)` bytes, e.g. `88 B` at `band_cols = 32`, `+ 8 KB` when explore waypoints are enabled).
+- **RAM Sizing (Navigation):**
+  - Allocates `ceil(nav_ms² / 4)` grid + `113 × nav_ms²` Dijkstra scratch where `nav_ms = max(cols, rows)` (`49 B + 22,148 B ≈ 22 KB` for a `14 × 12` room).
 
 See [`examples/minimal_hal_example/`](../examples/minimal_hal_example) for a complete, runnable starter template.
 
@@ -107,5 +59,5 @@ See [`examples/minimal_hal_example/`](../examples/minimal_hal_example) for a com
 - [Application Note & API Reference](api-reference.md) — Full `ultra_api.h`, `ultra_hal_t`, `ultra_status_t`, and `ultra_types.h` guide
 - [Configuration Reference](config-reference.md) — Tuning `ultra_config_t` for your chassis
 - [Calibration Guide](calibration.md) — Step-by-step physical calibration
-- [ESP32 Hardware Guide](hardware-esp32.md) — Reference hardware implementation
+- [ESP32 Hardware Guide (`esp32_4wd_v1`)](../vehicles/esp32_4wd_v1/README.md) — Reference hardware implementation
 - [Back to Main README](../README.md)

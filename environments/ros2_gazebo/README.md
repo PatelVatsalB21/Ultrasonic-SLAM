@@ -1,6 +1,6 @@
 # ROS 2 + Gazebo Environment (`ultra_map_sim`)
 
-This environment runs a single unified ROS 2 Humble bridge node (`ultra_ros_bridge_node`) that wraps the portable C SLAM API in [`core/`](../../core/) (`ultra_api.h` / `ultra_api.cpp`), replacing the legacy monolithic FSM nodes archived in [`legacy/ros2_gazebo/`](../../legacy/ros2_gazebo/).
+This environment runs a single unified ROS 2 Humble bridge node (`ultra_ros_bridge_node`) that wraps the portable C SLAM API in [`core/`](../../core/) (`ultra_api.h` / `ultra_api.cpp`).
 
 ## Architecture Overview
 

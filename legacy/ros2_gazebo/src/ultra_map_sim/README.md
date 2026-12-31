@@ -44,23 +44,9 @@ The core mapping and navigation algorithms are designed to be **platform-agnosti
 
 ## 🛠️ Complete Linux Setup Guide (Ubuntu 22.04 LTS + ROS 2 Humble)
 
-This setup is tested and verified for **Ubuntu 22.04 LTS (Jammy Jellyfish)** running natively or inside **VirtualBox / VMware**.
+This setup is tested and verified for **Ubuntu 22.04 LTS (Jammy Jellyfish)**.
 
-### 1. Virtual Machine Recommended Configuration (VirtualBox)
-* **Base Memory (RAM)**: 4096 MB minimum (8192 MB recommended).
-* **Processors**: At least 4 vCPUs.
-* **Display**: 128 MB VRAM, **Enable 3D Acceleration** checked.
-* **Network**: NAT with Port Forwarding (Host `2222` -> Guest `22` for SSH, Host `8080`/`8081` -> Guest `8080`/`8081` for Web Dashboard).
-
-Install Guest Additions:
-```bash
-sudo apt update && sudo apt install -y build-essential dkms linux-headers-$(uname -r)
-# Mount VBox Guest Additions ISO and run:
-sudo sh /media/$USER/VBox_*/VBoxLinuxAdditions.run
-sudo reboot
-```
-
-### 2. ROS 2 Humble Desktop Installation
+### 1. ROS 2 Humble Desktop Installation
 ```bash
 # Set locale
 sudo apt update && sudo apt install -y locales
@@ -79,7 +65,7 @@ sudo apt update
 sudo apt install -y ros-humble-desktop ros-dev-tools python3-colcon-common-extensions
 ```
 
-### 3. Gazebo Classic 11 & ROS Plugins Installation
+### 2. Gazebo Classic 11 & ROS Plugins Installation
 ```bash
 # Add OSRF Gazebo repository
 wget https://packages.osrfoundation.org/gazebo.key -O - | sudo gpg --dearmor -o /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg
@@ -97,7 +83,7 @@ sudo apt install -y gazebo libgazebo-dev \
     ros-humble-tf2-geometry-msgs
 ```
 
-### 4. Workspace Build & Environment Setup
+### 3. Workspace Build & Environment Setup
 ```bash
 # Navigate to workspace
 cd ~/ros2_ws
@@ -220,56 +206,6 @@ The mapping and path planning modules operate as self-contained state machines:
 
 ---
 
-## ⚡ Memory & Performance Optimizations Applied
-
-To minimize resource footprint in virtualized and compute-limited environments:
-
-1. **Flat Contiguous Memory for Dijkstra & BFS**:
-   * Multi-dimensional nested vectors (`std::vector<std::vector<std::vector<...>>>`) were flattened into contiguous 1D buffers indexed by `(y * cols + x) * DIRS + d`. This eliminates thousands of heap allocations per replanning cycle and improves cache locality.
-2. **Stream-Buffered Logging**:
-   * Removed per-line file open/close syscalls from `log_event()`. Persistent file streams (`debug_log_`) remain open during node execution and flush directly to disk, removing I/O stalls in 20 Hz control loops.
-3. **Linear-Time Median Filtering**:
-   * Range measurement processing pre-reserves vector capacity and computes the median in $O(N)$ time via `std::nth_element` rather than full sorting.
-4. **Safe Map Expansion & Bounded Growth**:
-   * Capacity checking uses a `while` loop to guarantee grid safety across multi-cell jumps.
-   * `expandMap()` shifts frontier waypoints and visited sets, maintaining coordinate integrity during post-sweep exploration.
-   * Initial map size default increased to 30×30 cells in `params.yaml`, avoiding initial reallocations.
-5. **Clean Relative Paths & Telemetry**:
-   * Replaced hardcoded machine-specific absolute paths with relative paths (`map_output.txt`, `nav_status.json`, `nav_command.json`).
-   * Added `"timestamp"` to navigation status JSON to support node liveness monitoring.
-
----
-
-## 🎥 Recording Live Tests on Linux (Gazebo + Web Browser)
-
-To record the 3D Gazebo simulation window and the live web dashboard side-by-side simultaneously on Linux:
-
-### Option A: OBS Studio (Recommended for Multi-Window Composition)
-```bash
-sudo apt install -y obs-studio
-```
-* **Configuration**:
-  1. Set Canvas Resolution to `1920x1080` (or `1280x720`).
-  2. Add **Window Capture (Xcomposite)** -> Select Gazebo window -> Position on left 50%.
-  3. Add second **Window Capture** -> Select Web Browser window -> Position on right 50%.
-  4. Video Output: Set encoder to hardware (`NVENC`, `VAAPI`, or `x264 ultrafast` preset to minimize CPU usage).
-
-### Option B: SimpleScreenRecorder (Lightweight for Low-Spec VMs)
-```bash
-sudo apt install -y simplescreenrecorder
-```
-* Tile your desktop windows side-by-side (`Super + Left` for Gazebo, `Super + Right` for Browser).
-* Select "Record entire screen" with H.264 video codec and `ultrafast` preset.
-
-### Option C: Headless Scriptable Recording via FFmpeg (`x11grab`)
-To capture the full desktop display from the command line:
-```bash
-ffmpeg -video_size 1920x1080 -framerate 30 -f x11grab -i :0.0 \
-  -c:v libx264 -preset ultrafast -crf 23 simulation_recording.mp4
-```
-
----
-
 ## 📦 Archived Simulation Runs (Baseline Records)
 
 The following rooms were mapped using the exact parameters and source code in `src/ultra_map_sim/src` and archived with their full logs, generated maps, status JSONs, and screen recordings:
@@ -282,20 +218,3 @@ The following rooms were mapped using the exact parameters and source code in `s
 | `square` | `archive/square_mapping/` | `map_output.txt` | `ultra_debug.log` | — | `mapper_status.json` | `square_mapping.mkv` |
 | `s_shape` | `archive/s_shape_mapping/` | `map_output.txt` | `ultra_debug.log` | `ros_terminal_log.txt` | `mapper_status.json` | `s_shape_mapping.mkv` |
 | `u_shape` | `archive/u_shape_mapping/` | `map_output.txt` | `ultra_debug.log` | `ros_terminal_log.txt` | `mapper_status.json` | `u_shape_mapping.mkv` |
-
----
-
-## 🏛️ Best Practices for Code Documentation & Legacy Archiving
-
-Before archiving legacy robotics simulation code:
-
-1. **Architecture Decision Records (ADRs)**: Document algorithmic design choices (e.g. why pose-anchored lattice integration is used, why turn-penalty Dijkstra is chosen over standard BFS).
-2. **Preserve Golden Baseline Datasets**: Store reference outputs for key simulation worlds (e.g. `square`, `maze`, `h_shape_3x`):
-   * Golden `map_output.txt`
-   * Golden execution log (`ultra_debug.log` / `ultra_nav_debug.log`)
-   * Reference screen recording video
-3. **Containerize for Reproducibility**: Package the ROS 2 Humble + Gazebo Classic environment into a `Dockerfile` so the simulation suite can be re-run in the future without library or package dependency drift.
-4. **Git Archival Tagging**:
-   ```bash
-   git tag -a v1.0-legacy-archive -m "Verified working simulation suite on ROS 2 Humble & Gazebo 11"
-   ```

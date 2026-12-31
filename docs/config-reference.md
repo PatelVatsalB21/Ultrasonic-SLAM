@@ -104,12 +104,12 @@ Complete field-by-field guide to [`core/include/ultra_config.h`](../core/include
 | `corner_front_block_max_m` | `float` | `0.50` | m | Max front wall distance within which diagonal (`±45°`) sensors participate in corner confirmation. |
 | `iterable_dist` | `float` | `0.40` | m | Distance threshold separating open traversable space from a blocking wall. |
 | `iterable_dist_find_space` | `float` | `0.60` | m | Side-sensor threshold required in `FIND_SPACE` to recognize an open corridor gap. |
-| `side_confirm_ticks` | `uint16_t` | `40` | ticks | Legacy parameter (superseded by `find_space_overshoot_m`). |
+| `side_confirm_ticks` | `uint16_t` | `40` | ticks | Tick counter threshold (superseded by `find_space_overshoot_m`). |
 | `find_space_overshoot_m` | `float` | `0.13` | m | Extra forward distance driven after first clear side ping in `FIND_SPACE` so the rear bumper clears the corner before pivoting 90°. |
 | `reentry_hysteresis` | `float` | `0.10` | m | Extra clearance margin above `iterable_dist` used by `NEXT_ROW` re-entry checks. |
 | `commit_roundoff` | `float` | `0.15` | m | Remainder threshold at stop/corner used to decide whether partial block travel commits a cell. |
 | `commit_wobble_m` | `float` | `0.0` | m | Extra jitter margin added to `commit_roundoff` on noisy chassis. |
-| `overshoot_ignore_ratio` | `float` | `0.05` | ratio | Fraction of a block ignored when checking overshoot on stop (`ultra_config_default` sets `0.05f` at end for nav). |
+| `overshoot_ignore_ratio` | `float` | `0.05` | ratio | Fraction of a block ignored when checking overshoot on stop. |
 | `forward_brake_margin_m` | `float` | `0.0` | m | Distance subtracted from target forward block travel to account for mechanical braking coast. |
 | `step_down_brake_margin_m` | `float` | `0.015` | m | Brake margin during `MOVE_DOWN` row transitions. |
 | `reverse_brake_margin_m` | `float` | `0.015` | m | Brake margin during reverse moves. |
@@ -146,7 +146,7 @@ These fields are carried inside `ultra_config_t` so the Web UI and `ultra_apply_
 | `map_size` | `uint16_t` | `64` | cells | Bounded arena side length (`map_size × map_size`) for `ultra_map_alloc()`. Ignored by `ultra_apply_config()`. |
 | `hybrid_band_cols` | `uint16_t` | `0` | cells | Band width for `ULTRA_MODE_MAP_HYBRID` (`0` = auto). |
 | `mapping_mode` | `ultra_mode_t` | `MAP_OFFLINE` | enum | Preferred mapping mode (`ULTRA_MODE_MAP_OFFLINE` or `ULTRA_MODE_MAP_HYBRID`). |
-| `initial_mapsize` | `uint16_t` | `10` | cells | Legacy initial size hint. |
+| `initial_mapsize` | `uint16_t` | `10` | cells | Initial map size hint. |
 | `explore_unknown_enabled` | `bool` | `false` | — | Enables `EXPLORE_UNKNOWN` frontier recovery after serpentine sweep finishes. Must be `true` for non-convex rooms (`U`, `H`, `+`). |
 | `explore_pose_anchored` | `bool` | `true` | — | Keeps pose anchoring active while traversing frontier paths. |
 | `explore_overwrite_walls` | `bool` | `true` | — | Allows `EXPLORE_UNKNOWN` to clear false adjacent wall cells if live sensors read clear space. |
