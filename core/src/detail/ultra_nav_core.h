@@ -30,6 +30,7 @@
 #include "ultra_pose.h"
 #include "ultra_sensor.h"
 #include "ultra_types.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
