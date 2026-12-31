@@ -1,0 +1,60 @@
+name: Deploy GitHub Pages Live Simulator
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "pages/**"
+      - "core/**"
+      - "environments/host_sim/world_sim.h"
+      - "docs/media/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+
+      - name: Build static Pages bundle + WASM C++17 core
+        run: |
+          mkdir -p _site/assets
+          cp pages/index.html pages/style.css pages/app.js _site/
+          cp docs/media/esp32_mapping_demo.gif docs/media/esp32_nav_demo.gif docs/media/concept_*.jpg _site/assets/
+          em++ -std=c++17 -O2 \
+            -Icore/include -Icore/src -Ienvironments/host_sim \
+            pages/sim_engine.cpp core/src/ultra_api.cpp \
+            -s WASM=1 \
+            -s MODULARIZE=1 \
+            -s EXPORT_NAME="UltraWasmModule" \
+            -s EXPORTED_FUNCTIONS='["_sim_init","_sim_start_map","_sim_switch_to_nav","_sim_nav_target","_sim_nav_scan","_sim_load_custom_map","_sim_pause","_sim_resume","_sim_add_block","_sim_step","_sim_get_state_json"]' \
+            -s EXPORTED_RUNTIME_METHODS='["ccall"]' \
+            -s ALLOW_MEMORY_GROWTH=1 \
+            -o _site/ultra_wasm.js
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

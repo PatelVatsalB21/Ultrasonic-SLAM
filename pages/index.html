@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ultrasonic-SLAM — Live C++17 Core Simulator &amp; Docs</title>
+  <meta name="description" content="Interactive browser simulator running the actual Ultrasonic-SLAM C++17 core: autonomous mapping, 8-dir Dijkstra navigation, and live obstacle replanning." />
+  <link rel="stylesheet" href="style.css?v=2" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-title">ULTRASONIC-SLAM</div>
+      <div class="brand-sub">MCU-Native 2D Mapping &amp; Autonomous Navigation &middot; C++17 / C ABI</div>
+    </div>
+    <div class="topbar-actions">
+      <span id="runtime-badge" class="pill pill-muted">Connecting Core&hellip;</span>
+      <a class="btn btn-outline" href="https://github.com/PatelVatsalB21/Ultrasonic-SLAM" target="_blank" rel="noopener">GitHub Repo &nearr;</a>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Hero + Live Interactive Simulator -->
+    <section class="hero">
+      <h1>Try the Actual C++17 SLAM Core Live in Your Browser</h1>
+      <p class="hero-lead">
+        Five fixed range sensors (<code>0&deg;</code>, <code>&plusmn;45&deg;</code>, <code>&plusmn;90&deg;</code>), IMU yaw, and wheel odometry &mdash;
+        zero dynamic runtime heap, deterministic <code>20 Hz</code> ticks, running identically on bare-metal ESP32, ROS 2, and here.
+      </p>
+    </section>
+
+    <section class="sim-card" id="simulator">
+      <div class="sim-toolbar">
+        <div class="toolbar-group">
+          <label for="world-select">Room:</label>
+          <select id="world-select">
+            <option value="u_shape">U-Shape Corridor (4.2m ROS)</option>
+            <option value="square">Square Room (4.2m ROS)</option>
+            <option value="plus">Plus (+) Corridors (4.2m ROS)</option>
+            <option value="plus_obstacle">Plus + Center Obstacle (4.8m ROS)</option>
+            <option value="h_shape">H-Shape Wings (3.9m ROS)</option>
+          </select>
+        </div>
+
+        <div class="toolbar-group">
+          <button id="btn-map" class="btn btn-primary">&#9654; Map Room</button>
+          <button id="btn-nav" class="btn btn-accent">&#129517; Navigate</button>
+          <button id="btn-scan" class="btn btn-outline" title="Autonomous full-coverage sweep">&#129529; Full Coverage</button>
+          <label class="btn btn-outline" for="file-map-upload" title="Upload a custom ?/. /# ASCII map (.txt, max 64x64)">&#128194; Upload Map</label>
+          <input id="file-map-upload" type="file" accept=".txt,text/plain" hidden />
+          <button id="btn-pause" class="btn btn-outline">&#9208; Pause</button>
+          <button id="btn-reset" class="btn btn-outline">&#8634; Reset</button>
+        </div>
+
+        <div class="toolbar-group">
+          <label for="speed-select">Speed:</label>
+          <select id="speed-select">
+            <option value="1">1&times; (20 Hz)</option>
+            <option value="4" selected>4&times;</option>
+            <option value="10">10&times;</option>
+          </select>
+
+          <div class="click-mode" id="click-mode-wrap">
+            <button id="btn-mode-goal" class="btn btn-xs active" title="Click occupancy map to set navigation target">&#127919; Click = Goal</button>
+            <button id="btn-mode-obs" class="btn btn-xs" title="Click room canvas to drop a 0.30m surprise obstacle">&#129521; Click = Obstacle</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="status-strip">
+        <span id="fsm-badge" class="pill pill-blue">IDLE</span>
+        <span class="stat">Cell: <strong id="stat-cell">(1, 1)</strong></span>
+        <span class="stat">Yaw: <strong id="stat-yaw">0.0&deg;</strong></span>
+        <span class="stat">Odom: <strong id="stat-odom">0.00 m</strong></span>
+        <span class="stat">Mapped: <strong id="stat-mapped">0</strong> cells</span>
+        <span class="stat">Grid RAM: <strong id="stat-ram">256 B</strong> (2 bits/cell)</span>
+        <span id="hint-text" class="hint">Click <strong>&#9654; Map Room</strong> or jump to <strong>&#129517; Navigate</strong> and click any free cell.</span>
+      </div>
+
+      <div class="canvas-grid">
+        <div class="pane" id="world-pane">
+          <div class="pane-hdr">
+            <span>Physical Room &amp; 5 Range Beams</span>
+            <span class="pane-sub">Ground-truth view (read-only)</span>
+          </div>
+          <canvas id="world-canvas" width="560" height="440"></canvas>
+        </div>
+
+        <div class="pane" id="grid-pane">
+          <div class="pane-hdr">
+            <span>Live 2-Bit Occupancy Grid &amp; Dijkstra Path</span>
+            <span class="pane-sub" id="grid-pane-sub">Click Navigate above to activate target &amp; obstacle controls</span>
+          </div>
+          <canvas id="grid-canvas" width="560" height="440"></canvas>
+        </div>
+      </div>
+
+      <div class="bottom-grid">
+        <div class="sensors-box">
+          <div class="box-title">Ultrasonic Range Channels (m)</div>
+          <div class="sensor-row"><span>Front (0&deg;)</span><div class="bar-bg"><div id="bar-0" class="bar-fill"></div></div><code id="val-0">1.00</code></div>
+          <div class="sensor-row"><span>Front-L (+45&deg;)</span><div class="bar-bg"><div id="bar-1" class="bar-fill"></div></div><code id="val-1">1.00</code></div>
+          <div class="sensor-row"><span>Front-R (-45&deg;)</span><div class="bar-bg"><div id="bar-2" class="bar-fill"></div></div><code id="val-2">1.00</code></div>
+          <div class="sensor-row"><span>Left (+90&deg;)</span><div class="bar-bg"><div id="bar-3" class="bar-fill"></div></div><code id="val-3">1.00</code></div>
+          <div class="sensor-row"><span>Right (-90&deg;)</span><div class="bar-bg"><div id="bar-4" class="bar-fill"></div></div><code id="val-4">1.00</code></div>
+        </div>
+
+        <div class="logs-box">
+          <div class="box-hdr">
+            <div class="box-title">Live Core Log Stream (<code>core/src/ultra_api.cpp</code>)</div>
+            <div class="dl-actions">
+              <button id="btn-dl-map" class="btn btn-xs" hidden title="Download generated occupancy map (.txt)">&#11015; Map (.txt)</button>
+              <button id="btn-dl-log" class="btn btn-xs" title="Download core session logs (.log)">&#11015; Logs (.log)</button>
+            </div>
+          </div>
+          <pre id="log-pre"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- Real Hardware Validation -->
+    <section class="section">
+      <h2>Validated on Real ESP32-4WD Hardware</h2>
+      <p class="section-lead">
+        Not simulation-only: verified in a furnished bedroom on a bare-metal 38-pin ESP32 (5&times; HC-SR04, BMI323 SPI IMU, single left wheel encoder) with zero companion computer and zero drivetrain changes.
+      </p>
+      <div class="hw-card">
+        <div class="canvas-grid">
+          <img src="assets/esp32_mapping_demo.gif" alt="Real ESP32-4WD Autonomous Bedroom Mapping" class="hw-gif" />
+          <img src="assets/esp32_nav_demo.gif" alt="Real ESP32-4WD Point-to-Point Navigation" class="hw-gif" />
+        </div>
+        <div class="hw-metrics">
+          <div class="metric-item"><span class="metric-num">1024 B</span><span class="metric-lbl">64&times;64 2-bit Packed Grid</span></div>
+          <div class="metric-item"><span class="metric-num">26.34 m</span><span class="metric-lbl">Autonomous Room Sweep (75 Cells)</span></div>
+          <div class="metric-item"><span class="metric-num">5.42 m</span><span class="metric-lbl">Point-to-Point Nav Around Obstacles</span></div>
+          <div class="metric-item"><span class="metric-num">0.30 m</span><span class="metric-lbl">Footprint-Anchored Lattice Accuracy</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Why + Architecture -->
+    <section class="section">
+      <h2>Why Ultrasonic-SLAM?</h2>
+      <div class="cards-4">
+        <div class="info-card">
+          <h3>Zero Drivetrain Changes</h3>
+          <p>Drop-in <code>ultra_hal_t</code> interface connects to any differential-drive or skid-steer platform using standard <code>(linear, angular)</code> velocity commands.</p>
+        </div>
+        <div class="info-card">
+          <h3>Edge-Compute Native</h3>
+          <p>Dependency-free C++17 behind a C ABI. Zero dynamic runtime heap during ticks; optional Hybrid streaming handles rooms larger than MCU SRAM.</p>
+        </div>
+        <div class="info-card">
+          <h3>Multi-Layer Drift Control</h3>
+          <p><code>CORNER_ALIGN</code>, <code>WALL_SNAP</code>, wall-slope regression, and cooperative <code>PAUSED</code> gyro recalibration keep 1-block lattice alignment intact.</p>
+        </div>
+        <div class="info-card">
+          <h3>One Core, Three Targets</h3>
+          <p>The exact same <code>core/</code> compiles cleanly for bare-metal ESP32 (PlatformIO), ROS 2 Humble + Gazebo, and WebAssembly in the browser.</p>
+        </div>
+      </div>
+
+      <div class="diagrams-grid">
+        <figure><img src="assets/concept_mapping_lattice.jpg" alt="Mapping FSM" /><figcaption>Serpentine Mapping &amp; Hybrid Band Streaming</figcaption></figure>
+        <figure><img src="assets/concept_drift_compensation.jpg" alt="Drift Compensation" /><figcaption>Pose-Anchored Lattice &amp; Drift Compensation</figcaption></figure>
+        <figure><img src="assets/concept_navigation_dijkstra.jpg" alt="Dijkstra Navigation" /><figcaption>8-Dir Turn-Aware Dijkstra &amp; Live Replanning</figcaption></figure>
+        <figure><img src="assets/concept_nav_coverage.jpg" alt="Full Coverage" /><figcaption>Full-Coverage Sweep &amp; Cooperative Safety Hooks</figcaption></figure>
+      </div>
+    </section>
+
+    <!-- Quick Integrate -->
+    <section class="section">
+      <h2>Integrate Into Your Firmware in 2 Minutes</h2>
+      <div class="code-grid">
+        <div class="code-card">
+          <div class="code-title">PlatformIO (<code>library.json</code>)</div>
+          <pre>lib_deps = https://github.com/PatelVatsalB21/Ultrasonic-SLAM.git
+build_unflags = -std=gnu++11
+build_flags = -std=gnu++17</pre>
+        </div>
+        <div class="code-card">
+          <div class="code-title">CMake (<code>core/CMakeLists.txt</code>)</div>
+          <pre>add_subdirectory(path/to/Ultrasonic-SLAM/core core_build)
+target_link_libraries(your_firmware PRIVATE ultra_slam::core)</pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Ultrasonic-SLAM &middot; Apache 2.0 License</span>
+    <a href="https://github.com/PatelVatsalB21/Ultrasonic-SLAM" target="_blank" rel="noopener">github.com/PatelVatsalB21/Ultrasonic-SLAM</a>
+  </footer>
+
+  <!-- Loads ultra_wasm.js if compiled by GitHub Actions; falls back to local preview API if not -->
+  <script src="ultra_wasm.js" defer onerror="window.__WASM_MISSING=true"></script>
+  <script src="app.js?v=2" defer></script>
+</body>
+</html>
