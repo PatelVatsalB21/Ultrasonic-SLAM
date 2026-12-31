@@ -8,7 +8,7 @@ This Application Note explains how to integrate **Ultrasonic-SLAM** into your ow
 4. [`ultra_status.h`](../core/include/ultra_status.h) — Per-tick snapshot struct for telemetry, UI dashboards, and diagnostics.
 5. [`ultra_types.h`](../core/include/ultra_types.h) — Shared enums, sensor IDs, grid cell values, and sentinel constants.
 
-> **Versioning & Instance Model:** `ultra_api.h` defines `ULTRA_SLAM_VERSION_MAJOR` (`0`), `ULTRA_SLAM_VERSION_MINOR` (`1`), `ULTRA_SLAM_VERSION_PATCH` (`0`), and `ULTRA_SLAM_VERSION_STR` (`"0.1.0"`). The API manages **one global SLAM instance per process** (ideal for single-robot MCU firmware or one-robot-per-process ROS 2 nodes).
+> **Versioning & Instance Model:** `ultra_api.h` defines `ULTRA_SLAM_VERSION_MAJOR` (`0`), `ULTRA_SLAM_VERSION_MINOR` (`2`), `ULTRA_SLAM_VERSION_PATCH` (`0`), and `ULTRA_SLAM_VERSION_STR` (`"0.2.0"`). The API manages **one global SLAM instance per process** (ideal for single-robot MCU firmware or one-robot-per-process ROS 2 nodes).
 
 ---
 

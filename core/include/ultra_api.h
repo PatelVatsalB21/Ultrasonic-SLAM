@@ -13,9 +13,9 @@
 #define ULTRA_API_H
 
 #define ULTRA_SLAM_VERSION_MAJOR 0
-#define ULTRA_SLAM_VERSION_MINOR 1
+#define ULTRA_SLAM_VERSION_MINOR 2
 #define ULTRA_SLAM_VERSION_PATCH 0
-#define ULTRA_SLAM_VERSION_STR   "0.1.0"
+#define ULTRA_SLAM_VERSION_STR   "0.2.0"
 
 #include "ultra_config.h"
 #include "ultra_hal.h"

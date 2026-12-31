@@ -22,4 +22,6 @@ __pycache__/
 # Large simulation recordings & debug logs
 *.mkv
 *.mp4
+*.webm
 *.log
+runs/*/media/*.zip

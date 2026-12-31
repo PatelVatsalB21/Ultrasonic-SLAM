@@ -1,6 +1,6 @@
 {
   "name": "Ultrasonic-SLAM",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Lightweight, hardware-agnostic indoor ultrasonic mapping and navigation core with C ABI and HAL callbacks.",
   "keywords": [
     "slam",

@@ -4,7 +4,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Core](https://img.shields.io/badge/Core-C%2B%2B17%20%2F%20C%20ABI-informational)](core/include/ultra_api.h)
-[![Version](https://img.shields.io/badge/Version-0.1.0-orange)](core/include/ultra_api.h)
+[![Version](https://img.shields.io/badge/Version-0.2.0-orange)](core/include/ultra_api.h)
 [![Targets](https://img.shields.io/badge/Targets-Embedded%20MCU%20%7C%20ROS%202%20Humble%20%7C%20Desktop%20Sim-brightgreen)](#quick-start)
 [![Live Demo](https://img.shields.io/badge/Live%20Simulator-Try%20in%20Browser%20(30s)-0284c7)](https://patelvatsalb21.github.io/Ultrasonic-SLAM/)
 
