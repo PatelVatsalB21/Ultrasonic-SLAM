@@ -210,7 +210,7 @@ bool ultra_config_default(ultra_config_t *cfg) {
   cfg->slip_max_per_m = 0.10f;
   cfg->slip_skip_after_turn = 1;
 
-  /* Run-time wall-snap — OFF by default (sim/nav convention; enable on hardware). */
+  /* Run-time wall-snap & hard heading squaring — OFF by default for both mapper & nav. */
   cfg->wall_snap_enable = false;
   cfg->wall_snap_k = 0.5f;
   cfg->wall_snap_min_m = 0.10f;
@@ -225,14 +225,14 @@ bool ultra_config_default(ultra_config_t *cfg) {
   cfg->wall_snap_hard_max_corr_rad = 0.035f;
 
   /* Motion / heading (3-zone IMU turn with overshoot recovery) */
-  cfg->speed_mps = 0.5f;
+  cfg->speed_mps = 0.25f;
   cfg->turn_kp = 4.5f;
   cfg->heading_ki = 1.2f;    /* I-gain for forward PI heading: cancels steady-state left-pull.
                                * Integrator persists across rows and saturates at 75% of max_steer.
                                * Tune up if residual drift persists; down if oscillation. */
   cfg->turn_max_vel = 0.5f;    /* High turn speed outside creep zone */
   cfg->turn_creep_zone = 0.75f; /* 0.75 rad = ~43 degrees: switches to creep mode early to prevent overshoot */
-  cfg->turn_creep_vel = 0.05f; /* Reliable slow speed in creep region (least/no oscillations) */
+  cfg->turn_creep_vel = 0.075f; /* Enough breakaway torque near corners without overshoot oscillations */
   cfg->turn_stable_ticks = 3;
   cfg->turn_timeout_ticks = 200; /* nav: ~10 s at 20 Hz before a TURNING spin aborts */
   cfg->yaw_tolerance = 0.01f;  /* ~1.15 degrees lattice gate */
@@ -253,7 +253,7 @@ bool ultra_config_default(ultra_config_t *cfg) {
   cfg->iterable_dist = 0.40f;
   cfg->iterable_dist_find_space = 0.60f; /* 0.60m for reliable gap opening detection */
   cfg->side_confirm_ticks = 40;         /* legacy — no longer used by FIND_SPACE overshoot logic */
-  cfg->find_space_overshoot_m = 0.13f; /* 13 cm past first clear side read before pivoting */
+  cfg->find_space_overshoot_m = 0.13f; /* 13 cm past confirmed clear side read before pivoting */
   cfg->reentry_hysteresis = 0.10f; /* NEXT_ROW re-entry gap margin over iterable_dist */
   cfg->commit_roundoff = 0.15f;
   cfg->commit_wobble_m = 0.0f;
@@ -295,9 +295,9 @@ bool ultra_config_default(ultra_config_t *cfg) {
   /* Per-motor PWM curves: default to legacy behaviour (min = MOTOR_MIN_PWM, max = 255).
    * After PCA9685 wiring is done, tune each motor individually from the web dashboard. */
   cfg->motor_fl_min_pwm = 70.0f;  cfg->motor_fl_max_pwm = 100.0f;
-  cfg->motor_rl_min_pwm = 50.0f;  cfg->motor_rl_max_pwm = 200.0f;
+  cfg->motor_rl_min_pwm = 50.0f;  cfg->motor_rl_max_pwm = 140.0f;
   cfg->motor_fr_min_pwm = 70.0f;  cfg->motor_fr_max_pwm = 100.0f;
-  cfg->motor_rr_min_pwm = 50.0f;  cfg->motor_rr_max_pwm = 200.0f;
+  cfg->motor_rr_min_pwm = 50.0f;  cfg->motor_rr_max_pwm = 140.0f;
   /* Per-motor individual trim: 0 = no correction. */
   cfg->motor_fl_trim = 0.0f;
   cfg->motor_rl_trim = 0.0f;
@@ -338,6 +338,9 @@ bool ultra_begin(const ultra_config_t *cfg, const ultra_hal_t *hal) {
     return false;
   if (g_begun)
     freeBuffers(); /* re-begin: drop any previously allocated buffers */
+  g_core = UltraMapperCore{};
+  g_nav = UltraNavCore{};
+  g_hybrid = HybridSession{};
   g_cfg  = *cfg;
   g_hal  = *hal;
   g_mode = ULTRA_MODE_IDLE;
@@ -888,17 +891,65 @@ bool ultra_nav_hybrid_take_cell_update(int32_t *out_x, int32_t *out_y, uint8_t *
 bool ultra_nav_load_map(const char *ascii) {
   if (!g_begun || !ascii)
     return false;
-  /* Parse dims from the ASCII text so we can allocate exactly the right buffer size. */
-  const uint16_t max_ms = 128; /* Allow maps up to 128x128 regardless of g_cfg.map_size */
-  uint16_t cols = 0, rows = 0;
-  if (!parseAsciiDims(ascii, max_ms, cols, rows)) {
-    logf("[API] ultra_nav_load_map: invalid map (empty or larger than 128x128)");
+  /* Find the tight bounding box of known cells ('.' or '#') so surrounding '?'
+   * borders are trimmed before allocating nav buffers. */
+  const uint16_t max_ms = 128; /* Allow trimmed maps up to 128x128 regardless of g_cfg.map_size */
+  int minx = 0x7fffffff, maxx = -1, miny = 0x7fffffff, maxy = -1;
+  int x = 0, y = 0;
+  for (const char *s = ascii; *s; ++s) {
+    if (*s == '\n') {
+      if (x > 0) { y++; x = 0; }
+    } else if (*s == '?' || *s == '.' || *s == '#') {
+      if (*s == '.' || *s == '#') {
+        if (x < minx) minx = x;
+        if (x > maxx) maxx = x;
+        if (y < miny) miny = y;
+        if (y > maxy) maxy = y;
+      }
+      x++;
+    }
+  }
+  if (maxx < 0) {
+    logf("[API] ultra_nav_load_map: invalid map (no known cells)");
     return false;
   }
-  /* (Re-)allocate nav buffers for the exact map dimensions */
-  if (!allocNavFor(cols, rows))
+  const uint16_t cols = (uint16_t)(maxx - minx + 1);
+  const uint16_t rows = (uint16_t)(maxy - miny + 1);
+  if (cols > max_ms || rows > max_ms) {
+    logf("[API] ultra_nav_load_map: invalid map (trimmed map larger than 128x128)");
     return false;
-  const bool ok = g_nav.loadMapAscii(ascii);
+  }
+  const size_t stride = (size_t)cols + 1; /* cols chars + '\n' */
+  char *trimmed = (char *)malloc((size_t)rows * stride + 1);
+  if (!trimmed) {
+    logf("[API] ultra_nav_load_map: trim buffer alloc failed");
+    return false;
+  }
+  for (uint16_t r = 0; r < rows; ++r) {
+    memset(trimmed + r * stride, '?', cols);
+    trimmed[r * stride + cols] = '\n';
+  }
+  trimmed[(size_t)rows * stride] = '\0';
+
+  x = 0; y = 0;
+  for (const char *s = ascii; *s; ++s) {
+    if (*s == '\n') {
+      if (x > 0) { y++; x = 0; }
+      if (y > maxy) break;
+    } else if (*s == '?' || *s == '.' || *s == '#') {
+      if (y >= miny && y <= maxy && x >= minx && x <= maxx)
+        trimmed[(size_t)(y - miny) * stride + (size_t)(x - minx)] = *s;
+      x++;
+    }
+  }
+
+  /* (Re-)allocate nav buffers for the trimmed map dimensions */
+  if (!allocNavFor(cols, rows)) {
+    free(trimmed);
+    return false;
+  }
+  const bool ok = g_nav.loadMapAscii(trimmed);
+  free(trimmed);
   if (!ok) {
     logf("[API] ultra_nav_load_map: loadMapAscii failed");
     freeNavBuffers();

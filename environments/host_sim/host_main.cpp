@@ -599,6 +599,143 @@ static void testCornerAlign() {
   std::printf("        ticks=%d corner_align=%d free=%d\n", t, (int)saw_corner_align, freeCount);
 }
 
+/* ── Mapper noise & stall hardening regression (Log 87): 0.55m spike during CORNER_ALIGN,
+ * open 1.00m timeout on front sensor with wall_snap_front ON, and stalled MOVE_DOWN turn. */
+static void testMapperNoiseAndStallHardening() {
+  std::printf("[mapper_hardening] CORNER_ALIGN spike + wall_snap open-cap + MOVE_DOWN stall guard\n");
+  using harness::mountAngle;
+  using harness::SimWorld;
+
+  /* 1. Room mapping with CORNER_ALIGN 0.55m spike + wall_snap ON + outlier pings */
+  SimWorld w;
+  w.initRoom(1.5, 1.2, 0.25, 0.25, 0.0); /* close bottom-left corner */
+
+  ultra_config_t cfg{};
+  cfg.map_size = 24;
+  cfg.oneblock_dist_m = 0.30;
+  cfg.speed_mps = 0.5;
+  cfg.min_safe_dist = 0.25;
+  cfg.iterable_dist = 0.40;
+  cfg.iterable_dist_find_space = 0.60;
+  cfg.side_confirm_ticks = 3;
+  cfg.min_safe_dist_front = 0.20;
+  cfg.parallel_extra_margin = 0.05;
+  cfg.forward_brake_margin_m = 0.0;
+  cfg.step_down_brake_margin_m = 0.0;
+  cfg.pose_anchored_blocks = true;
+  cfg.lock_perp_axis = true;
+  cfg.lock_perp_monitor_enable = true;
+  cfg.lock_perp_budget_m = 0.15;
+  cfg.wall_snap_enable = true;
+  cfg.wall_snap_k = 0.5;
+  cfg.wall_snap_min_m = 0.08;
+  cfg.wall_snap_max_m = 1.0; /* intentionally == ULTRA_RANGE_OPEN_M to verify 1.00m exclusion */
+  cfg.wall_snap_gate_m = 0.5;
+  cfg.wall_snap_max_corr_cells = 0.5;
+  cfg.wall_snap_front = true;
+  cfg.wall_snap_hard_mode = true;
+  cfg.wall_snap_hard_k = 0.4;
+  cfg.wall_snap_hard_max_gate_rad = 0.12;
+  cfg.wall_snap_hard_max_corr_rad = 0.035;
+  cfg.yaw_tolerance = 0.03;
+  cfg.turn_stable_ticks = 3;
+  cfg.turn_kp = 1.2;
+  cfg.turn_max_vel = 1.0;
+  cfg.turn_creep_zone = 0.18;
+  cfg.turn_creep_vel = 0.075;
+  cfg.corner_align_enable = true;
+  cfg.corner_detect_m = 0.60;
+  cfg.corner_align_wall_conv_m = 0.25;
+  cfg.corner_align_settle_ticks = 5;
+  cfg.corner_align_front_mount_m = 0.0;
+  cfg.wait_scan_ticks = 4;
+  cfg.obstacle_confirm_ticks = 3;
+
+  static int wall_snap_open_bug_logs = 0;
+  wall_snap_open_bug_logs = 0;
+  uint8_t buf[UltraGrid::bytesFor(24, 24)];
+  UltraMapperCore m;
+  m.setLogCallback([](const char *msg) {
+    if (std::strstr(msg, "[WALL_SNAP]") && std::strstr(msg, "r=1.000m")) {
+      wall_snap_open_bug_logs++;
+    }
+  });
+  CHECK(m.begin(cfg, buf, sizeof(buf)));
+  m.start();
+
+  bool injected_ca_spike = false;
+  int rows_seen = 0;
+  int last_cy = m.cy();
+  int t = 0;
+  const int kMaxT = 30000;
+  for (; t < kMaxT && m.state() != MapperState::STOPPED; ++t) {
+    double us[US_COUNT];
+    for (int i = 0; i < US_COUNT; ++i)
+      us[i] = w.range(mountAngle((ultra_sensor_id_t)i));
+    if (m.state() == MapperState::CORNER_ALIGN && !injected_ca_spike && w.yaw < -1.4) {
+      us[US_FRONT] = 0.55; /* inject Log 87 CORNER_ALIGN outlier spike */
+      injected_ca_spike = true;
+    } else if (m.state() == MapperState::MOVE_FORWARD && (t % 19 == 0)) {
+      us[US_LEFT] = 0.04; /* periodic single-ping dip */
+    }
+    DriveCmd c = m.step(us, w.yaw, w.odom_m);
+    if (m.cy() != last_cy) {
+      rows_seen++;
+      last_cy = m.cy();
+    }
+    w.step(c.lin, c.ang);
+  }
+  CHECK(injected_ca_spike);
+  CHECK(wall_snap_open_bug_logs == 0); /* 1.000m open sentinel never accepted by tryWallSnap */
+  CHECK(m.state() == MapperState::STOPPED);
+  CHECK(rows_seen >= 2); /* stepped across multiple rows instead of target=0.000m */
+
+  /* 2. Stalled MOVE_DOWN turn (> 10 deg error) switches safely to FIND_SPACE instead of ramming */
+  SimWorld w2;
+  w2.initRoom(1.5, 1.2, 0.25, 0.25, 0.0);
+  ultra_config_t cfg2 = cfg;
+  cfg2.corner_align_enable = false;
+  static int stall_find_space_logs = 0;
+  stall_find_space_logs = 0;
+  UltraMapperCore m2;
+  m2.setLogCallback([](const char *msg) {
+    if (std::strstr(msg, "MOVE_DOWN: turn stalled near corner -> switching to FIND_SPACE")) {
+      stall_find_space_logs++;
+    }
+  });
+  CHECK(m2.begin(cfg2, buf, sizeof(buf)));
+  m2.start();
+  bool reached_move_down = false;
+  bool left_move_down_cleanly = false;
+  for (int t2 = 0; t2 < 10000 && m2.state() != MapperState::STOPPED; ++t2) {
+    double us[US_COUNT];
+    for (int i = 0; i < US_COUNT; ++i)
+      us[i] = w2.range(mountAngle((ultra_sensor_id_t)i));
+    DriveCmd c = m2.step(us, w2.yaw, w2.odom_m);
+    if (m2.state() == MapperState::MOVE_DOWN) {
+      reached_move_down = true;
+      /* Freeze yaw once halfway into the MOVE_DOWN turn (~18 deg shy of +90) to force stall */
+      if (w2.yaw > 1.20) {
+        w2.step(c.lin, 0.0);
+      } else {
+        w2.step(c.lin, c.ang);
+      }
+      CHECK(c.lin <= 0.0); /* must NOT command forward speed into corner when stalled */
+      continue;
+    }
+    if (reached_move_down && m2.state() == MapperState::FIND_SPACE) {
+      left_move_down_cleanly = true;
+      break;
+    }
+    w2.step(c.lin, c.ang);
+  }
+  CHECK(reached_move_down);
+  CHECK(left_move_down_cleanly);
+  CHECK(stall_find_space_logs == 1);
+  std::printf("        ticks=%d rows=%d open_snap_bugs=%d stall_guard=%d\n", t, rows_seen,
+              wall_snap_open_bug_logs, stall_find_space_logs);
+}
+
 /* ── Brick 11: re-entry — a floating island makes a sweep row re-enter + RE_ENTRY_RECOVERY ─ */
 static void testReEntry() {
   std::printf("[re_entry] floating island -> NEXT_ROW re-entry + RE_ENTRY_RECOVERY\n");
@@ -722,6 +859,7 @@ static void navFillCfg(ultra_config_t &cfg, uint16_t map_size) {
   cfg.turn_max_vel = 1.0;
   cfg.turn_creep_zone = 0.15;
   cfg.turn_creep_vel = 0.05;
+  cfg.use_proportional_turn = true;
   cfg.turn_stable_ticks = 3;
   cfg.turn_timeout_ticks = 400;
   cfg.wait_scan_ticks = 3;
@@ -1003,6 +1141,160 @@ static void testNavMapHandoff() {
   CHECK(nav.planForTest(1, 1, 5, 3));           /* nav can plan on the adopted map */
   std::printf("        adopted %dx%d, plan len=%d\n", nav.grid().width(), nav.grid().height(),
               nav.pathLen());
+}
+
+/* ── Turn-timeout regression (Log 83): stalled turn within noise_tolerance_blocks must
+ * NOT mark the next cell WALL or declare ARRIVED; also verify shipped wall_snap defaults. ─ */
+static void testNavTurnTimeoutNoFalseArrive() {
+  std::printf("[nav_turn_timeout] stalled turn near target aborts (event=2), never ARRIVED\n");
+  ultra_config_t def{};
+  CHECK(ultra_config_default(&def));
+  CHECK(def.wall_snap_enable == false);
+  CHECK(def.wall_snap_hard_mode == false);
+  CHECK(def.wall_snap_front == false);
+
+  ultra_config_t cfg{};
+  navFillCfg(cfg, 16);
+  cfg.turn_timeout_ticks = 20;
+  cfg.noise_tolerance_blocks = 2;
+
+  static uint8_t gbuf[UltraGrid::bytesFor(16, 16)];
+  static uint8_t sbuf[UltraNavCore::navScratchBytes(16)];
+  UltraNavCore nav;
+  CHECK(nav.begin(cfg, gbuf, sizeof(gbuf)));
+  CHECK(nav.bindNavScratch(sbuf, sizeof(sbuf)));
+
+  const char *map = "#######\n#.....#\n#.....#\n#.....#\n#######\n";
+  CHECK(nav.loadMapAscii(map));
+  /* Start at (4,1) facing 0 deg; target (4,2) is 1 block away (<= noise_tolerance_blocks=2)
+   * and requires a 90 deg turn. Feed constant yaw=0 so the turn stalls until timeout. */
+  CHECK(nav.setPosition(4, 1, 0.0));
+  CHECK(nav.setTarget(4, 2));
+
+  double us[US_COUNT] = {1.0, 1.0, 1.0, 1.0, 1.0};
+  for (int t = 0; t < 100; ++t) {
+    nav.step(us, 0.0, 0.0);
+    if (nav.state() == NavState::IDLE && !nav.active()) break;
+  }
+  CHECK(nav.state() == NavState::IDLE);
+  CHECK(!nav.active());
+  CHECK(nav.takeEvent() == 2);              /* halted/failed, NOT 1 (ARRIVED) */
+  CHECK(nav.grid().get(4, 2) == CELL_FREE); /* next cell was NOT marked WALL */
+  std::printf("        turn timeout -> event=2 (halted), cell (4,2) still FREE\n");
+}
+
+/* ── Nav wall-snap + US noise hardening regression (Log 85): asymmetric U corridor with
+ * wall_snap_enable/hard_mode/front ON, CORNER_ALIGN outlier spike, mid-corridor US noise
+ * pings, and a GYRO_RECAL pause right after a 90 deg turn. ───────────────────────────── */
+static void testNavWallSnapHardening() {
+  std::printf("[nav_wall_snap] U corridor + outlier spikes + post-turn pause -> reaches goal\n");
+  using harness::mountAngle;
+  using harness::SimWorld;
+
+  const double ob = 0.30, sx = 1.0, sy = 1.0;
+  SimWorld w;
+  /* 9x7 U-corridor where grid +X = +x and grid +Y = +y:
+   * outer walls: x in [0.85, 3.25], y in [0.85, 2.65]; inner block x in [1.45, 3.25], y in [1.15, 1.75]
+   * Bottom corridor y=4 (wy=1.90): RIGHT wall (y=3 block) is 0.15m away, LEFT wall (y=6 outer) is 0.75m away. */
+  w.initRect(sx - 0.5 * ob, sy - 0.5 * ob, sx + 7.5 * ob, sy + 5.5 * ob, sx, sy, 0.0);
+  w.addBlock(sx + 1.5 * ob, sy + 0.5 * ob, sx + 7.5 * ob, sy + 2.5 * ob);
+
+  ultra_config_t cfg{};
+  navFillCfg(cfg, 24);
+  cfg.corner_align_enable = true;
+  cfg.corner_align_wall_conv_m = 0.15;
+  cfg.corner_align_front_mount_m = 0.0;
+  cfg.corner_align_settle_ticks = 5;
+  cfg.wall_snap_enable = true;
+  cfg.wall_snap_hard_mode = true;
+  cfg.wall_snap_front = true;
+  cfg.wall_snap_k = 0.5;
+  cfg.wall_snap_min_m = 0.08;
+  cfg.wall_snap_max_m = 0.90;
+  cfg.wall_snap_gate_m = 0.50;
+  cfg.wall_snap_max_corr_cells = 0.50;
+  cfg.wall_snap_hard_k = 0.4;
+  cfg.wall_snap_hard_max_gate_rad = 0.12;
+  cfg.wall_snap_hard_max_corr_rad = 0.035;
+  cfg.noise_tolerance_blocks = 0; /* require landing cleanly on the exact target cell */
+
+  static uint8_t gbuf[UltraGrid::bytesFor(24, 24)];
+  static uint8_t sbuf[UltraNavCore::navScratchBytes(24)];
+  UltraNavCore nav;
+  CHECK(nav.begin(cfg, gbuf, sizeof(gbuf)));
+  CHECK(nav.bindNavScratch(sbuf, sizeof(sbuf)));
+
+  navWarmup(nav, w, 3);
+
+  const char *map =
+      "#########\n"
+      "#.......#\n"
+      "#..######\n"
+      "#..######\n"
+      "#.......#\n"
+      "#.......#\n"
+      "#########\n";
+  CHECK(nav.loadMapAscii(map));
+  CHECK(nav.setPosition(1, 1, 0.0));
+
+  /* Run CORNER_ALIGN with a single-ping front outlier spike (0.56 m) injected once */
+  bool injected_ca_spike = false;
+  for (int t = 0; t < 2000 && nav.state() == NavState::CORNER_ALIGN; ++t) {
+    double us[US_COUNT];
+    for (int s = 0; s < US_COUNT; ++s) us[s] = w.range(mountAngle((ultra_sensor_id_t)s));
+    if (!injected_ca_spike && w.yaw < -1.4) {
+      us[US_FRONT] = 0.56;
+      injected_ca_spike = true;
+    }
+    DriveCmd c = nav.step(us, w.yaw, w.odom_m);
+    w.step(c.lin, c.ang);
+  }
+  CHECK(nav.state() == NavState::IDLE);
+  CHECK(nav.setTarget(6, 4));
+
+  bool pause_tested = false;
+  bool paused_once = false;
+  int pause_ticks = 0;
+  int turn_cx = -1, turn_cy = -1;
+  int unexpected_turns_in_row = 0;
+  int t = 0;
+  const int kMaxT = 15000;
+  for (; t < kMaxT; ++t) {
+    if (nav.state() == NavState::IDLE && !nav.active()) break;
+    double us[US_COUNT];
+    for (int s = 0; s < US_COUNT; ++s) us[s] = w.range(mountAngle((ultra_sensor_id_t)s));
+    /* Periodically inject single-ping ultrasonic outliers on R/L/F while driving */
+    if (nav.state() == NavState::MOVING && (t % 17 == 0)) us[US_RIGHT] = 0.04;
+    if (nav.state() == NavState::MOVING && (t % 23 == 0)) us[US_LEFT]  = 0.12;
+    if (nav.state() == NavState::MOVING && (t % 29 == 0)) us[US_FRONT] = 0.35;
+
+    if (!pause_tested && nav.state() == NavState::TURNING && (nav.cx() != 1 || nav.cy() != 1)) {
+      nav.requestPause();
+      pause_tested = true;
+      turn_cx = nav.cx();
+      turn_cy = nav.cy();
+    }
+    if (nav.isPaused()) {
+      paused_once = true;
+      if (++pause_ticks >= 5) nav.resume();
+    }
+    if (pause_tested && !nav.isPaused() &&
+        nav.cx() == turn_cx && nav.cy() == turn_cy + 1 &&
+        nav.state() == NavState::TURNING) {
+      unexpected_turns_in_row++;
+    }
+
+    DriveCmd c = nav.step(us, w.yaw, w.odom_m);
+    w.step(c.lin, c.ang);
+    if (nav.state() == NavState::IDLE) break;
+  }
+  CHECK(t < kMaxT);
+  CHECK(paused_once);
+  CHECK(unexpected_turns_in_row == 0); /* GYRO_RECAL pause after corner turn never triggered false re-turn */
+  CHECK(nav.cx() == 6 && nav.cy() == 4);
+  CHECK(nav.takeEvent() == 1);
+  std::printf("        ticks=%d final=(%d,%d) target=(6,4) paused=%d (at %d,%d)\n", t,
+              nav.cx(), nav.cy(), (int)paused_once, turn_cx, turn_cy);
 }
 
 /* ══════════════════════════════════════════════════════════════════════════════
@@ -1319,6 +1611,7 @@ int main(void) {
   testMapperRun();
   testUShape();
   testCornerAlign();
+  testMapperNoiseAndStallHardening();
   testReEntry();
   testNavDijkstra();
   testNavP2P();
@@ -1326,6 +1619,8 @@ int main(void) {
   testNavFullScan();
   testNavObstacle();
   testNavMapHandoff();
+  testNavTurnTimeoutNoFalseArrive();
+  testNavWallSnapHardening();
   testHybridVertical();
   testHybridLargerRoom();
   testHybridModeBFetch();

@@ -28,6 +28,7 @@
 #include "ultra_config.h"
 #include "ultra_grid.h"
 #include "ultra_pose.h"
+#include "ultra_sensor.h"
 #include "ultra_types.h"
 #include <cmath>
 #include <cstdarg>
@@ -260,10 +261,10 @@ public:
   double mapYaw() const { return norm(current_yaw_ - map_zero_yaw_); }
   void cancelPauseRequest() { pause_requested_ = false; }
   void resume() {
+    pause_requested_ = false;
     if (state_ == NavState::PAUSED) {
       logEvent("[NAV] Resuming from PAUSED -> %d", (int)resume_state_);
       state_ = resume_state_;
-      pause_requested_ = false;
     }
   }
 
@@ -975,7 +976,8 @@ private:
       const double ang = std::fabs(norm(current_yaw_ - (map_zero_yaw_ + NAV8_DIR_YAW[d])));
       if (ang < min_ang) { min_ang = ang; fwd_dir = d; }
     }
-    const int left_dir = (fwd_dir + 2) % 8, right_dir = (fwd_dir + 6) % 8;
+    /* NAV8 increments CW (+2 = -90deg right, +6 = +90deg left). */
+    const int left_dir = (fwd_dir + 6) % 8, right_dir = (fwd_dir + 2) % 8;
 
     const double diag_hard = cfg_.min_safe_dist_front * 0.5;
     const bool right_corner = frontRight() <= cfg_.min_safe_dist_front && rightD() >= frontRight() * 3.0;
@@ -1034,6 +1036,7 @@ private:
     };
     const double mount = cfg_.corner_align_front_mount_m;
     const double conv = cfg_.corner_align_wall_conv_m;
+    int bi = -1;
     if (corner_meas_n_ == 0) {
       anchor_odom_x_ = pose_.pose_x;
       anchor_odom_y_ = pose_.pose_y;
@@ -1041,7 +1044,6 @@ private:
       double uax, uay; uOf(corner_meas_[0].dir, uax, uay);
       const double sa = (corner_meas_[0].ox * uax + corner_meas_[0].oy * uay) +
                         (mount + corner_meas_[0].fd - conv);
-      int bi = -1;
       for (int i = 1; i < corner_meas_n_; ++i) {
         double ubx, uby; uOf(corner_meas_[i].dir, ubx, uby);
         if (std::fabs(uax * ubx + uay * uby) < 0.2) { bi = i; break; }
@@ -1065,6 +1067,8 @@ private:
     anchor_cell_x_ = corner_cell_x_;
     anchor_cell_y_ = corner_cell_y_;
     nav_anchor_set_ = true;
+    logEvent("[CORNER_ALIGN] origin anchor=(%.3f, %.3f) from %d walls (bi=%d)",
+             anchor_odom_x_, anchor_odom_y_, corner_meas_n_, bi);
   }
   DriveCmd runCornerAlign() {
     if (hybrid_mode_ && !hy_win_valid_) {
@@ -1096,24 +1100,28 @@ private:
       double ang;
       if (performImuTurn(yaw_face, ang)) {
         corner_settle_count_ = 0;
-        corner_front_sum_ = 0.0;
+        corner_sample_count_ = 0;
         corner_phase_ = 2;
         return DriveCmd{0.0, 0.0};
       }
       return DriveCmd{0.0, ang};
     }
     case 2:
-      corner_front_sum_ += front();
+      if (corner_sample_count_ < MAX_CORNER_SAMPLES) {
+        corner_front_samples_[corner_sample_count_++] = front();
+      }
       corner_settle_count_++;
       if (corner_settle_count_ >= (int)cfg_.corner_align_settle_ticks) {
-        const double fd = corner_front_sum_ / corner_settle_count_;
+        const double fd = ultraMedianValidRange(corner_front_samples_, corner_sample_count_);
         const int d = corner_walls_[corner_wall_idx_];
-        if (corner_meas_n_ < 4) {
+        if (fd < cfg_.corner_detect_m && corner_meas_n_ < 4) {
           corner_meas_[corner_meas_n_].dir = d;
           corner_meas_[corner_meas_n_].fd = fd;
           corner_meas_[corner_meas_n_].ox = pose_.pose_x;
           corner_meas_[corner_meas_n_].oy = pose_.pose_y;
           corner_meas_n_++;
+          logEvent("[CORNER_ALIGN] wall dir=%d fd=%.3fm (median of %d)",
+                   d, fd, corner_sample_count_);
         }
         corner_wall_idx_++;
         turn_complete_ = false;
@@ -1161,7 +1169,7 @@ private:
   }
   void applySlipFeedforward(int d_drive) {
     if (!cfg_.slip_ff_enable || slip_samples_ < (int)cfg_.slip_min_samples) return;
-    const int dl = (d_drive + 2) % 8;
+    const int dl = (d_drive + 6) % 8; /* body left (+90deg CCW in NAV8) */
     const double yl = map_zero_yaw_ + NAV8_DIR_YAW[dl];
     double corr = cfg_.slip_ff_k * slip_bodyleft_per_m_ * oneblockStraight();
     const double mx = cfg_.slip_ff_max_corr_cells * oneblockStraight();
@@ -1181,9 +1189,17 @@ private:
     if (d_drive < 0) return;
 
     const int max_cells = (int)(cfg_.wall_snap_max_m / oneblockStraight()) + 1;
-    const int dl_left = (d_drive + 2) % 8, dl_right = (d_drive + 6) % 8;
-    const bool lok = leftD() >= cfg_.wall_snap_min_m && leftD() <= cfg_.wall_snap_max_m;
-    const bool rok = rightD() >= cfg_.wall_snap_min_m && rightD() <= cfg_.wall_snap_max_m;
+    /* NAV8 increments CW: +6 (-2 mod 8) is +90deg CCW (left), +2 is -90deg CW (right). */
+    const int dl_left = (d_drive + 6) % 8, dl_right = (d_drive + 2) % 8;
+    double med_l = 0.0, med_r = 0.0, med_f = 0.0;
+    const double block_lookback = oneblockStraight() * 1.35;
+    const bool lok = ultraStableWallSample(side_samples_l_, side_samples_l_count_, last_odom_m_, block_lookback, med_l) &&
+                     med_l >= cfg_.wall_snap_min_m && med_l <= cfg_.wall_snap_max_m;
+    const bool rok = ultraStableWallSample(side_samples_r_, side_samples_r_count_, last_odom_m_, block_lookback, med_r) &&
+                     med_r >= cfg_.wall_snap_min_m && med_r <= cfg_.wall_snap_max_m;
+    const bool fok = cfg_.wall_snap_front &&
+                     ultraStableWallSample(front_samples_, front_samples_count_, last_odom_m_, block_lookback, med_f) &&
+                     med_f >= cfg_.wall_snap_min_m && med_f <= cfg_.wall_snap_max_m;
 
     if (cfg_.wall_snap_enable) {
       double cx_od, cy_od; cellToOdom(car_x_, car_y_, cx_od, cy_od);
@@ -1198,12 +1214,23 @@ private:
         const double measured = (pose_.pose_x * ux + pose_.pose_y * uy) + mount + r;
         const double predicted = (cx_od * ux + cy_od * uy) + pred;
         const double e = measured - predicted;
-        if (std::fabs(e) > cfg_.wall_snap_gate_m) return;
-        double corr = cfg_.wall_snap_k * e;
-        const double mx = cfg_.wall_snap_max_corr_cells * oneblockStraight();
-        if (corr > mx) corr = mx; else if (corr < -mx) corr = -mx;
-        anchor_odom_x_ += corr * ux;
-        anchor_odom_y_ += corr * uy;
+        if (std::fabs(e) > cfg_.wall_snap_gate_m) {
+          logEvent("[WALL_SNAP] dir=%d r=%.3fm e=%.4fm > gate=%.4fm rejected",
+                   dl, r, e, cfg_.wall_snap_gate_m);
+          return;
+        }
+        /* Ignore 1cm HC-SR04 quantization jitter (< 1.5 cm) so minor noise does not trigger reaims. */
+        constexpr double kWallSnapDeadbandM = 0.015;
+        double corr = 0.0;
+        if (std::fabs(e) >= kWallSnapDeadbandM) {
+          corr = cfg_.wall_snap_k * e;
+          const double mx = cfg_.wall_snap_max_corr_cells * oneblockStraight();
+          if (corr > mx) corr = mx; else if (corr < -mx) corr = -mx;
+          anchor_odom_x_ += corr * ux;
+          anchor_odom_y_ += corr * uy;
+          logEvent("[WALL_SNAP] dir=%d r=%.3fm e=%.4fm corr=%.4fm cross=%+d",
+                   dl, r, e, corr, cross_sign);
+        }
         if (cross_sign != 0) {
           const double rate = (cross_sign * corr) / oneblockStraight();
           if (blocks_since_turn_ >= (int)cfg_.slip_skip_after_turn &&
@@ -1217,84 +1244,114 @@ private:
         }
       };
 
-      if (lok && (!rok || leftD() <= rightD()))
-        attempt(dl_left, leftD(), cfg_.wall_snap_side_mount_m, +1);
+      if (lok && (!rok || med_l <= med_r))
+        attempt(dl_left, med_l, cfg_.wall_snap_side_mount_m, +1);
       else if (rok)
-        attempt(dl_right, rightD(), cfg_.wall_snap_side_mount_m, -1);
+        attempt(dl_right, med_r, cfg_.wall_snap_side_mount_m, -1);
 
-      if (cfg_.wall_snap_front)
-        attempt(d_drive, front(), cfg_.corner_align_front_mount_m, 0);
+      if (fok)
+        attempt(d_drive, med_f, cfg_.corner_align_front_mount_m, 0);
 
       if (!slip_cross_fired_this_block_)
         applySlipFeedforward(d_drive);
     }
 
     if (cfg_.wall_snap_hard_mode) {
-      applyHardHeadingSquaring(d_drive, max_cells, dl_left, dl_right, lok, rok);
+      applyHardHeadingSquaring(d_drive, max_cells, dl_left, dl_right);
     }
   }
 
-  /* Hard Mode: Ultrasonic corridor heading squaring from multi-sample side sensor slope.
-   * Operates on EITHER or BOTH side walls — any single confirmed wall measures both CW and CCW
-   * tilt through its slope sign. When both walls are confirmed, their tilt estimates are averaged
-   * for a more robust reading and to filter asymmetric echo noise.
-   * Goes completely silent in open space or when no confirmed wall is present. */
-  void applyHardHeadingSquaring(int d_drive, int max_cells, int dl_left, int dl_right, bool lok, bool rok) {
+  /* Hard mode: Ultrasonic corridor heading squaring from multi-sample side sensor slope.
+   * Ported from UltraMapperCore::applyHardHeadingSquaring (docs/13): rolling multi-block
+   * sample window (span >= 0.50m, n >= 6), median outlier rejection, trailing contiguous
+   * segment check, linear-fit RMS gate (<= 2.5cm), 1.5 deg deadband, and map-wall verify. */
+  void applyHardHeadingSquaring(int d_drive, int max_cells, int dl_left, int dl_right) {
     (void)d_drive;
     if (!cfg_.wall_snap_hard_mode || is_diagonal_)
       return;
 
-    /* Check which sides have a confirmed known wall in the grid */
-    bool left_valid = false, right_valid = false;
-    if (lok) {
-      double pred; int wx, wy;
-      left_valid = predictWallFace(car_x_, car_y_, dl_left, max_cells, pred, wx, wy);
-    }
-    if (rok) {
-      double pred; int wx, wy;
-      right_valid = predictWallFace(car_x_, car_y_, dl_right, max_cells, pred, wx, wy);
-    }
+    auto fitSlope = [&](const UltraSideSample* samples, int n) -> double {
+      /* Returns sentinel (>=900) on failure. Require >= 6 samples spanning >= 0.50m (~2 blocks). */
+      if (n < 6) return 999.0;
+      if ((last_odom_m_ - samples[n - 1].odom) > 0.25) return 999.0;
 
-    if (!left_valid && !right_valid)
-      return; /* open area or no confirmed wall on either side -> completely silent */
+      double sorted[ULTRA_WALL_MAX_SAMPLES];
+      for (int i = 0; i < n; ++i) sorted[i] = samples[i].dist;
+      for (int i = 1; i < n; ++i) {
+        const double key = sorted[i];
+        int j = i - 1;
+        while (j >= 0 && sorted[j] > key) { sorted[j + 1] = sorted[j]; j--; }
+        sorted[j + 1] = key;
+      }
+      const double med = (n & 1) ? sorted[n / 2] : 0.5 * (sorted[n / 2 - 1] + sorted[n / 2]);
+
+      UltraSideSample inliers[ULTRA_WALL_MAX_SAMPLES];
+      int ni = 0;
+      for (int i = 0; i < n; ++i) {
+        if (std::fabs(samples[i].dist - med) <= 0.075) {
+          inliers[ni++] = samples[i];
+        }
+      }
+      if (ni < 6) return 999.0;
+
+      /* Use trailing contiguous segment among inliers (breaks on doorway/corner step > 0.08m). */
+      int start_idx = 0;
+      for (int i = ni - 1; i >= 1; --i) {
+        if (std::fabs(inliers[i].dist - inliers[i - 1].dist) > 0.08) {
+          start_idx = i;
+          break;
+        }
+      }
+      const int m = ni - start_idx;
+      if (m < 6) return 999.0;
+      const double span = inliers[ni - 1].odom - inliers[start_idx].odom;
+      if (span < 0.50) return 999.0;
+
+      double sum_x = 0.0, sum_d = 0.0;
+      for (int i = start_idx; i < ni; ++i) { sum_x += inliers[i].odom; sum_d += inliers[i].dist; }
+      const double mx = sum_x / m, md = sum_d / m;
+      double s_xx = 0.0, s_xd = 0.0;
+      for (int i = start_idx; i < ni; ++i) {
+        const double dx = inliers[i].odom - mx;
+        s_xx += dx * dx;
+        s_xd += dx * (inliers[i].dist - md);
+      }
+      if (s_xx < 1e-4) return 999.0;
+      const double slope = s_xd / s_xx;
+
+      double sse = 0.0;
+      for (int i = start_idx; i < ni; ++i) {
+        const double err_d = inliers[i].dist - (md + slope * (inliers[i].odom - mx));
+        sse += err_d * err_d;
+      }
+      if (std::sqrt(sse / m) > 0.025) return 999.0;
+      return slope;
+    };
 
     double tilt_sum = 0.0;
     int tilt_count = 0;
+    bool left_valid = false, right_valid = false;
 
-    auto fitSlope = [&](const SideDistSample* samples, int n) -> double {
-      /* Returns NaN sentinel (999.0) on failure. */
-      if (n < 4) return 999.0;
-      const double span = samples[n - 1].odom - samples[0].odom;
-      if (span < 0.15) return 999.0;
-      /* Continuity check: reject blocks with doorway/gap jumps */
-      for (int i = 1; i < n; ++i)
-        if (std::fabs(samples[i].dist - samples[i - 1].dist) > 0.08)
-          return 999.0;
-      double sum_x = 0.0, sum_d = 0.0;
-      for (int i = 0; i < n; ++i) { sum_x += samples[i].odom; sum_d += samples[i].dist; }
-      const double mx = sum_x / n, md = sum_d / n;
-      double s_xx = 0.0, s_xd = 0.0;
-      for (int i = 0; i < n; ++i) {
-        const double dx = samples[i].odom - mx;
-        s_xx += dx * dx;
-        s_xd += dx * (samples[i].dist - md);
-      }
-      if (s_xx < 1e-4) return 999.0;
-      return s_xd / s_xx;
-    };
-
-    if (left_valid) {
-      const double slope = fitSlope(side_samples_l_, side_samples_l_count_);
-      if (slope < 900.0) {
-        tilt_sum += -std::atan(slope);  /* left wall: approaching = CCW tilt = +yaw */
-        tilt_count++;
+    if (side_samples_l_count_ >= 6) {
+      double pred; int wx, wy;
+      if (predictWallFace(car_x_, car_y_, dl_left, max_cells, pred, wx, wy)) {
+        const double slope = fitSlope(side_samples_l_, side_samples_l_count_);
+        if (slope < 900.0) {
+          left_valid = true;
+          tilt_sum += -std::atan(slope);  /* left wall: approaching = CCW tilt = +yaw */
+          tilt_count++;
+        }
       }
     }
-    if (right_valid) {
-      const double slope = fitSlope(side_samples_r_, side_samples_r_count_);
-      if (slope < 900.0) {
-        tilt_sum += std::atan(slope);   /* right wall: approaching = CW tilt = -yaw */
-        tilt_count++;
+    if (side_samples_r_count_ >= 6) {
+      double pred; int wx, wy;
+      if (predictWallFace(car_x_, car_y_, dl_right, max_cells, pred, wx, wy)) {
+        const double slope = fitSlope(side_samples_r_, side_samples_r_count_);
+        if (slope < 900.0) {
+          right_valid = true;
+          tilt_sum += std::atan(slope);   /* right wall: approaching = CW tilt = -yaw */
+          tilt_count++;
+        }
       }
     }
 
@@ -1302,6 +1359,10 @@ private:
       return;
 
     const double meas_tilt = tilt_sum / tilt_count;
+
+    constexpr double kHardMinTiltRad = 1.5 * ULTRA_PI / 180.0;
+    if (std::fabs(meas_tilt) < kHardMinTiltRad)
+      return;
 
     if (std::fabs(meas_tilt) > cfg_.wall_snap_hard_max_gate_rad) {
       logEvent("[WALL_SNAP_HARD] tilt=%.2fdeg > gate=%.2fdeg rejected (walls=%s%s)",
@@ -1318,6 +1379,9 @@ private:
 
     yaw_corr_offset_ = norm(yaw_corr_offset_ + corr);
     current_yaw_ = norm(current_yaw_ + corr);
+    if (std::fabs(corr) > 1e-4) {
+      resetSideSamples();
+    }
     logEvent("[WALL_SNAP_HARD] walls=%s%s n_walls=%d tilt=%.2fdeg corr=%.2fdeg offset=%.2fdeg",
              left_valid ? "L" : "", right_valid ? "R" : "", tilt_count,
              meas_tilt * 180.0 / ULTRA_PI, corr * 180.0 / ULTRA_PI,
@@ -1409,6 +1473,7 @@ private:
         turn_complete_ = false;
         turn_stable_count_ = 0;
         scan_wait_ = 0;
+        scan_wait_log_count_ = 0;
         enc_reset_done_ = false;
         return DriveCmd{0.0, 0.0};
       }
@@ -1432,6 +1497,7 @@ private:
     turn_complete_ = false;
     turn_stable_count_ = 0;
     scan_wait_ = 0;
+    scan_wait_log_count_ = 0;
     enc_reset_done_ = false;
     return DriveCmd{0.0, 0.0};
   }
@@ -1445,10 +1511,33 @@ private:
     if (!performImuTurn(target_yaw_, ang)) {
       scan_wait_log_count_++;
       if (cfg_.turn_timeout_ticks > 0 && scan_wait_log_count_ > (int)cfg_.turn_timeout_ticks) {
+        /* A stalled/timed-out turn is NOT an obstacle in the next cell and must
+         * never enter stateReplanning() where noise_tolerance_blocks can falsely
+         * declare ARRIVED before the turn even finishes. */
         scan_wait_log_count_ = 0;
         scan_wait_ = 0;
         enc_reset_done_ = false;
-        state_ = NavState::OBSTACLE_DETECTED;
+        turn_complete_ = false;
+        turn_stable_count_ = 0;
+        heading_locked_ = false;
+        path_len_ = 0;
+        if (nav_mode_ == NAV_FULL_SCAN) {
+          consec_failed_wps_++;
+          if (consec_failed_wps_ >= 3) {
+            nav_event_ = 2;
+            active_ = false;
+            state_ = NavState::IDLE;
+            nav_mode_ = NAV_IDLE;
+          } else {
+            if (hybrid_mode_) hy_need_plan_ = true;
+            state_ = NavState::FULL_SCAN_PLANNING;
+          }
+        } else {
+          nav_event_ = 2; /* navigation halted: turn timed out */
+          active_ = false;
+          state_ = NavState::IDLE;
+          nav_mode_ = NAV_IDLE;
+        }
         return DriveCmd{0.0, 0.0};
       }
       enc_reset_done_ = false;
@@ -1480,12 +1569,9 @@ private:
     }
     block_reaim_done_ = false;
     blocks_since_turn_ = 0;
-    if (checkPauseRequest(NavState::MOVING)) {
-      return DriveCmd{0.0, 0.0};
-    }
-    state_ = NavState::MOVING;
-
-    /* per-turn skid compensation (base * (1 - cos da) about the cardinal direction change) */
+    /* per-turn skid compensation & direction tracking MUST happen before any pause
+     * check, otherwise resuming from GYRO_RECAL leaves prev_drive_dir_idx_ stale
+     * and falsely flags a 180/90deg dir_change on the next straight block commit. */
     const int dir_idx = computeDirectionIndex(car_x_, car_y_, nx, ny);
     if (prev_drive_dir_idx_ < 0) {
       prev_drive_dir_idx_ = dir_idx;
@@ -1497,6 +1583,10 @@ private:
         prev_drive_dir_idx_ = dir_idx;
       }
     }
+    if (checkPauseRequest(NavState::MOVING)) {
+      return DriveCmd{0.0, 0.0};
+    }
+    state_ = NavState::MOVING;
     return DriveCmd{0.0, 0.0};
   }
 
@@ -1581,6 +1671,7 @@ private:
         return DriveCmd{0.0, ang};
       }
       heading_lock_yaw_ = current_yaw_;
+      heading_lock_odom_ = last_odom_m_;
       heading_locked_ = true;
       resetEncBlock(true);
       resetSideSamples();
@@ -1634,7 +1725,9 @@ private:
     car_x_ = px(path_index_);
     car_y_ = py(path_index_);
     tryWallSnap();
-    resetSideSamples();
+    /* Keep side_samples_l/r_ rolling across continuing straight blocks (needed for
+     * >= 0.50m multi-block slope span in hard squaring); reset front_samples_ per block. */
+    resetFrontSamples();
     blocks_since_turn_++;
     if (nav_mode_ == NAV_FULL_SCAN && inBounds(car_x_, car_y_)) {
       if (hybrid_mode_) pushHybridCellUpdate(car_x_, car_y_, 3); /* visited marker */
@@ -1726,6 +1819,7 @@ private:
         turn_complete_ = false;
         turn_stable_count_ = 0;
         scan_wait_ = 0;
+        scan_wait_log_count_ = 0;
         enc_reset_done_ = false;
         return DriveCmd{0.0, 0.0};
       }
@@ -1774,6 +1868,7 @@ private:
     turn_complete_ = false;
     turn_stable_count_ = 0;
     scan_wait_ = 0;
+    scan_wait_log_count_ = 0;
     enc_reset_done_ = false;
     return DriveCmd{0.0, 0.0};
   }
@@ -1817,6 +1912,7 @@ private:
         turn_complete_ = false;
         turn_stable_count_ = 0;
         scan_wait_ = 0;
+        scan_wait_log_count_ = 0;
         enc_reset_done_ = false;
         return DriveCmd{0.0, 0.0};
       }
@@ -1920,47 +2016,71 @@ private:
   double target_yaw_ = 0.0;
   /* Hard Mode Heading Squaring: Side-sensor slope integration */
   double yaw_corr_offset_ = 0.0; /* cumulative heading squaring trim (rad) */
-  struct SideDistSample {
-    double odom;
-    double dist;
-  };
-  static constexpr int MAX_SIDE_SAMPLES = 16;
-  SideDistSample side_samples_l_[MAX_SIDE_SAMPLES];
-  SideDistSample side_samples_r_[MAX_SIDE_SAMPLES];
+  UltraSideSample side_samples_l_[ULTRA_WALL_MAX_SAMPLES];
+  UltraSideSample side_samples_r_[ULTRA_WALL_MAX_SAMPLES];
+  UltraSideSample front_samples_[ULTRA_WALL_MAX_SAMPLES];
   int side_samples_l_count_ = 0;
   int side_samples_r_count_ = 0;
+  int front_samples_count_ = 0;
   double last_sample_odom_l_ = -999.0;
   double last_sample_odom_r_ = -999.0;
+  double last_sample_odom_f_ = -999.0;
 
   void (*log_cb_)(const char* msg) = nullptr;
+
+  void resetFrontSamples() {
+    front_samples_count_ = 0;
+    last_sample_odom_f_ = -999.0;
+  }
 
   void resetSideSamples() {
     side_samples_l_count_ = 0;
     side_samples_r_count_ = 0;
     last_sample_odom_l_ = -999.0;
     last_sample_odom_r_ = -999.0;
+    resetFrontSamples();
   }
 
   void recordSideSamples(double odom_m) {
     if (is_diagonal_) return;
-    if (leftD() >= cfg_.wall_snap_min_m && leftD() <= cfg_.wall_snap_max_m) {
-      if (side_samples_l_count_ == 0 || (odom_m - last_sample_odom_l_) >= 0.02) {
-        if (side_samples_l_count_ < MAX_SIDE_SAMPLES) {
-          side_samples_l_[side_samples_l_count_++] = {odom_m, leftD()};
-          last_sample_odom_l_ = odom_m;
-        }
+    /* Skip the first 0.10m after heading lock so motor launch twist does not seed fake tilt. */
+    if (heading_lock_odom_ > -900.0 && (odom_m - heading_lock_odom_) < 0.10)
+      return;
+    /* Exclude ULTRA_RANGE_OPEN_M (1.00m) timeouts so open-space reads never feed snap/slope. */
+    const double open_cap = (double)ULTRA_RANGE_OPEN_M - 0.05;
+    const double max_dist = ((double)cfg_.wall_snap_max_m < open_cap) ? (double)cfg_.wall_snap_max_m : open_cap;
+    auto recordOne = [&](double dist, UltraSideSample *buf, int &count, double &last_odom,
+                         double window_m) {
+      if (dist < cfg_.wall_snap_min_m || dist > max_dist)
+        return;
+      const double dodom = odom_m - last_odom;
+      const bool changed = (count == 0) || (std::fabs(dist - buf[count - 1].dist) > 1e-4);
+      if (count > 0 && !(dodom >= 0.02 && (changed || dodom >= 0.04)))
+        return;
+      if (count >= ULTRA_WALL_MAX_SAMPLES) {
+        for (int i = 1; i < ULTRA_WALL_MAX_SAMPLES; ++i)
+          buf[i - 1] = buf[i];
+        count = ULTRA_WALL_MAX_SAMPLES - 1;
       }
-    }
-    if (rightD() >= cfg_.wall_snap_min_m && rightD() <= cfg_.wall_snap_max_m) {
-      if (side_samples_r_count_ == 0 || (odom_m - last_sample_odom_r_) >= 0.02) {
-        if (side_samples_r_count_ < MAX_SIDE_SAMPLES) {
-          side_samples_r_[side_samples_r_count_++] = {odom_m, rightD()};
-          last_sample_odom_r_ = odom_m;
-        }
+      buf[count++] = {odom_m, dist};
+      last_odom = odom_m;
+      int keep_from = 0;
+      while (keep_from < count && (odom_m - buf[keep_from].odom) > window_m)
+        keep_from++;
+      if (keep_from > 0) {
+        for (int i = keep_from; i < count; ++i)
+          buf[i - keep_from] = buf[i];
+        count -= keep_from;
       }
+    };
+    recordOne(leftD(), side_samples_l_, side_samples_l_count_, last_sample_odom_l_, 0.90);
+    recordOne(rightD(), side_samples_r_, side_samples_r_count_, last_sample_odom_r_, 0.90);
+    if (cfg_.wall_snap_front) {
+      recordOne(front(), front_samples_, front_samples_count_, last_sample_odom_f_, 0.40);
     }
   }
   double heading_lock_yaw_ = 0.0;
+  double heading_lock_odom_ = -999.0;
   double nav_heading_integral_ = 0.0; /* persistent straight-drive PI integrator */
   bool heading_locked_ = false;
   bool turn_complete_ = false;
@@ -2009,7 +2129,9 @@ private:
   int corner_walls_n_ = 0;
   int corner_wall_idx_ = 0;
   int corner_settle_count_ = 0;
-  double corner_front_sum_ = 0.0;
+  static constexpr int MAX_CORNER_SAMPLES = 16;
+  double corner_front_samples_[MAX_CORNER_SAMPLES] = {};
+  int corner_sample_count_ = 0;
   struct CMeas { int dir; double fd, ox, oy; };
   CMeas corner_meas_[4];
   int corner_meas_n_ = 0;

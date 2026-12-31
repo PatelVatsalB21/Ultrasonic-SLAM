@@ -24,6 +24,7 @@
 #include "ultra_grid.h"
 #include "ultra_lattice.h"
 #include "ultra_pose.h"
+#include "ultra_sensor.h"
 #include "ultra_types.h"
 #include <cmath>
 #include <math.h>
@@ -156,10 +157,10 @@ public:
   bool isPauseRequested() const { return pause_requested_; }
   void cancelPauseRequest() { pause_requested_ = false; }
   void resume() {
+    pause_requested_ = false;
     if (state_ == MapperState::PAUSED) {
       logEvent("[MAP] Resuming from PAUSED -> %d", (int)resume_state_);
       state_ = resume_state_;
-      pause_requested_ = false;
     }
   }
 
@@ -206,9 +207,16 @@ public:
     lattice_anchored_ = false;
     initial_yaw_captured_ = false; /* re-capture yaw on fresh start */
     corner_align_done_ = false;
+    idle_us_sample_count_ = 0;
+    obs_confirm_ = 0;
+    obs_confirm_front_ = 0;
+    obs_confirm_right_diag_ = 0;
+    obs_confirm_left_diag_ = 0;
     re_entry_ = false;
     recovery_blocks_ = 0;
     recovery_phase_ = 0;
+    recovery_stall_ticks_ = 0;
+    recovery_stall_odom_ = 0.0;
     /* Reset drift/slip state so a second mapping run starts clean */
     mapper_blocks_since_turn_ = 99;
     mapper_last_perp_wall_seen_ = false;
@@ -218,16 +226,18 @@ public:
     mapper_slip_samples_ = 0;
     yaw_corr_offset_ = 0.0;
     heading_integral_ = 0.0;
+    heading_lock_odom_ = -999.0;
+    turn_ticks_ = 0;
+    turn_stall_ticks_ = 0;
+    turn_prev_yaw_ = 0.0;
+    last_turn_stalled_ = false;
     resetSideSamples();
     side_l_wall_ticks_ = 0;
     side_r_wall_ticks_ = 0;
     mark_row_start_pending_ = false;
     find_space_used_ = false;
     explore_used_ = false;
-    fs_clear_odom_start_ = -1.0;
-    fs_side_blocked_count_ = 0;
-    fs_turn_logged_ = false;
-    fs_log_ticks_ = 0;
+    resetFindSpaceTrackers(true);
     re_entry_ever_ = false;
     recovery_ever_ = false;
   }
@@ -396,26 +406,45 @@ private:
 
     /* Begin the first sweep. Faithful port of ROS ultra_mapper.hpp IDLE step_is_cw_ logic:
      * detect which side has a wall (distance < iterable_dist) and step AWAY from it.
-     * If right wall only  -> step left  (sweep_vertical_dir_= +1, step is CCW of forward)
-     * If left wall only   -> step right (sweep_vertical_dir_= -1, step is CW  of forward)
-     * If both or neither  -> fall back to more-open side (same as old heuristic, safe default) */
+     * Sample L/R over 5 ticks (extending once to 10 ticks if both sides appear open, so
+     * stationary 1.00m timeouts cannot invert sweep_vertical_dir), and prefer valid finite
+     * echoes (< 0.95m) over 1.00m timeouts when computing the side median. */
+    if (idle_us_sample_count_ < 10) {
+      idle_us_samples_l_[idle_us_sample_count_] = us_[US_LEFT];
+      idle_us_samples_r_[idle_us_sample_count_] = us_[US_RIGHT];
+      idle_us_sample_count_++;
+      if (idle_us_sample_count_ < 5) {
+        return DriveCmd{0.0, 0.0};
+      }
+    }
+    const double left_med = ultraMedianValidRange(idle_us_samples_l_, idle_us_sample_count_);
+    const double right_med = ultraMedianValidRange(idle_us_samples_r_, idle_us_sample_count_);
+    if (idle_us_sample_count_ < 10 && left_med >= cfg_.iterable_dist && right_med >= cfg_.iterable_dist) {
+      return DriveCmd{0.0, 0.0};
+    }
+    idle_us_sample_count_ = 0;
+    obs_confirm_ = 0;
+    obs_confirm_front_ = 0;
+    obs_confirm_right_diag_ = 0;
+    obs_confirm_left_diag_ = 0;
+
     direction_ = DIR_RIGHT; /* first sweep always starts grid +X (initial heading) */
     {
-      const bool right_wall = us_[US_RIGHT] < cfg_.iterable_dist;
-      const bool left_wall  = us_[US_LEFT]  < cfg_.iterable_dist;
+      const bool right_wall = right_med < cfg_.iterable_dist;
+      const bool left_wall  = left_med  < cfg_.iterable_dist;
       if (right_wall && !left_wall) {
         sweep_vertical_dir_ = 1;   /* wall on right -> step LEFT (CCW of forward, grid +Y) */
         logEvent("IDLE: right wall detected (R=%.2fm < %.2fm), stepping LEFT (sweep_vertical_dir=+1)",
-                 us_[US_RIGHT], cfg_.iterable_dist);
+                 right_med, cfg_.iterable_dist);
       } else if (left_wall && !right_wall) {
         sweep_vertical_dir_ = -1;  /* wall on left  -> step RIGHT (CW of forward, grid -Y) */
         logEvent("IDLE: left wall detected (L=%.2fm < %.2fm), stepping RIGHT (sweep_vertical_dir=-1)",
-                 us_[US_LEFT], cfg_.iterable_dist);
+                 left_med, cfg_.iterable_dist);
       } else {
         /* Both blocked or neither blocked: fall back to more-open side */
-        sweep_vertical_dir_ = (us_[US_LEFT] >= us_[US_RIGHT]) ? 1 : -1;
+        sweep_vertical_dir_ = (left_med >= right_med) ? 1 : -1;
         logEvent("IDLE: no clear wall side (L=%.2fm R=%.2fm thr=%.2fm), falling back to more-open side (sweep_vertical_dir=%d)",
-                 us_[US_LEFT], us_[US_RIGHT], cfg_.iterable_dist, sweep_vertical_dir_);
+                 left_med, right_med, cfg_.iterable_dist, sweep_vertical_dir_);
       }
     }
     target_yaw_ = sweepYaw();
@@ -432,7 +461,7 @@ private:
        * walls bounce ultrasonic echoes away, so the sensor often sees it late. 
        * Requiring it to get within 7.5cm meant the bumper hit first. */
       double diag_hard_limit = cfg_.min_safe_dist_front * 1.25;
-      double corner_safe_dist = 0.40;
+      double corner_safe_dist = 0.25;
       bool front_in_reach = us_[US_FRONT] <= cfg_.corner_front_block_max_m;
       
       bool right_corner = front_in_reach &&
@@ -467,13 +496,26 @@ private:
       bool left_inward_corner  = us_[US_FRONT_LEFT]  <= cfg_.min_safe_dist_front &&
                                  us_[US_FRONT_LEFT]  <  us_[US_FRONT] * 0.75 &&
                                  us_[US_FRONT_LEFT]  <  us_[US_LEFT];
-      bool diag_blocked = right_corner || left_corner || right_diag_emerg || left_diag_emerg ||
-                          right_inward_corner || left_inward_corner;
+      bool right_diag_blocked = right_corner || right_diag_emerg || right_inward_corner;
+      bool left_diag_blocked  = left_corner  || left_diag_emerg  || left_inward_corner;
+      bool diag_blocked = right_diag_blocked || left_diag_blocked;
+
+      obs_confirm_front_      = front_blocked      ? (obs_confirm_front_ + 1)      : 0;
+      obs_confirm_right_diag_ = right_diag_blocked ? (obs_confirm_right_diag_ + 1) : 0;
+      obs_confirm_left_diag_  = left_diag_blocked  ? (obs_confirm_left_diag_ + 1)  : 0;
+
+      const int req_ticks = (int)cfg_.obstacle_confirm_ticks;
+      const bool confirmed_front = (obs_confirm_front_ >= req_ticks);
+      const bool confirmed_diag  = (obs_confirm_right_diag_ >= req_ticks) ||
+                                   (obs_confirm_left_diag_ >= req_ticks);
 
       if (front_blocked || diag_blocked) {
-          if (++obs_confirm_ < (int)cfg_.obstacle_confirm_ticks)
+          if (!confirmed_front && !confirmed_diag)
             return DriveCmd{0.0, 0.0};
           obs_confirm_ = 0;
+          obs_confirm_front_ = 0;
+          obs_confirm_right_diag_ = 0;
+          obs_confirm_left_diag_ = 0;
           
           if (diag_blocked) {
             logEvent("MOVE_FORWARD: diag blocked (rc=%d lc=%d rde=%d lde=%d ric=%d lic=%d) [FR=%.2f R=%.2f FL=%.2f L=%.2f F=%.2f]",
@@ -526,6 +568,9 @@ private:
         return DriveCmd{0.0, 0.0};
       } else {
         obs_confirm_ = 0;
+        obs_confirm_front_ = 0;
+        obs_confirm_right_diag_ = 0;
+        obs_confirm_left_diag_ = 0;
       }
     }
     const int cx0 = curr_x_;
@@ -571,8 +616,7 @@ private:
       side_clear_count_ = 0;
       previous_iter_find_space_ = false;
       heading_locked_ = false;
-      fs_turn_logged_ = false;
-      fs_log_ticks_ = 0;
+      resetFindSpaceTrackers(true);
       find_space_used_ = true;
       if (checkPauseRequest(MapperState::FIND_SPACE))
         return DriveCmd{0.0, 0.0};
@@ -580,6 +624,7 @@ private:
       return DriveCmd{0.0, 0.0};
     }
     logEvent("CHECK_CORNER: side open (majority over %d ticks) -> switching to MOVE_DOWN", cfg_.wait_scan_ticks);
+    previous_iter_find_space_ = false;
     target_yaw_ = stepDownYaw();
     heading_locked_ = false;
     if (checkPauseRequest(MapperState::MOVE_DOWN))
@@ -601,9 +646,11 @@ private:
 
         const bool committed_short = tryCommitRoundoff(true, odom_m);
 
-        int wx, wy;
-        cellAhead(wx, wy);
-        grid_.set(wx, wy, CELL_WALL);
+        /* Robot is facing stepDownYaw() (+sweep_vertical_dir_ in grid Y), NOT sweep direction_! */
+        const int wx = curr_x_;
+        const int wy = curr_y_ + sweep_vertical_dir_;
+        if (grid_.inBounds(wx, wy))
+          grid_.set(wx, wy, CELL_WALL);
 
         if (committed_short && down_committed_) {
           logEvent("MOVE_DOWN: step-down block committed via commit_roundoff, switching to NEXT_ROW");
@@ -617,22 +664,64 @@ private:
           return DriveCmd{0.0, 0.0};
         }
         
-        logEvent("MOVE_DOWN: blocked, switching to FIND_SPACE");
-        direction_ = (direction_ == DIR_RIGHT) ? DIR_LEFT : DIR_RIGHT;
+        if (previous_iter_find_space_) {
+          /* False opening during FIND_SPACE -> MOVE_DOWN -> FIND_SPACE: preserve
+           * the prior FIND_SPACE heading so we advance past the false opening rather
+           * than reversing back toward the already-searched dead-end wall. */
+          fs_failed_x_valid_ = true;
+          fs_last_failed_x_ = curr_x_;
+          logEvent("MOVE_DOWN: blocked after FIND_SPACE false opening -> resuming FIND_SPACE (dir=%s)",
+                   (direction_ == DIR_RIGHT) ? "RIGHT" : "LEFT");
+        } else {
+          fs_failed_x_valid_ = false;
+          logEvent("MOVE_DOWN: blocked, switching to FIND_SPACE");
+          direction_ = (direction_ == DIR_RIGHT) ? DIR_LEFT : DIR_RIGHT;
+        }
         target_yaw_ = sweepYaw();
+        scan_wait_ = 0;
         side_clear_count_ = 0;
         previous_iter_find_space_ = false;
         heading_locked_ = false;
-        fs_turn_logged_ = false;
-        fs_log_ticks_ = 0;
+        resetFindSpaceTrackers(false);
         find_space_used_ = true;
         state_ = MapperState::FIND_SPACE;
         return DriveCmd{0.0, 0.0};
       } else {
         obs_confirm_ = 0;
+        obs_confirm_front_ = 0;
+        obs_confirm_right_diag_ = 0;
+        obs_confirm_left_diag_ = 0;
       }
     }
     DriveCmd cmd = driveAndCommit(true, odom_m);
+    if (heading_locked_ && last_turn_stalled_) {
+      /* Turn to stepDownYaw() stalled severely (> 10 deg error) against a corner wall.
+       * Do NOT launch forward into the wall; back-track via FIND_SPACE instead. */
+      last_turn_stalled_ = false;
+      obs_confirm_ = 0;
+      obs_confirm_front_ = 0;
+      obs_confirm_right_diag_ = 0;
+      obs_confirm_left_diag_ = 0;
+      if (previous_iter_find_space_) {
+        fs_failed_x_valid_ = true;
+        fs_last_failed_x_ = curr_x_;
+        logEvent("MOVE_DOWN: turn stalled near corner after FIND_SPACE -> resuming FIND_SPACE (dir=%s)",
+                 (direction_ == DIR_RIGHT) ? "RIGHT" : "LEFT");
+      } else {
+        fs_failed_x_valid_ = false;
+        logEvent("MOVE_DOWN: turn stalled near corner -> switching to FIND_SPACE");
+        direction_ = (direction_ == DIR_RIGHT) ? DIR_LEFT : DIR_RIGHT;
+      }
+      target_yaw_ = sweepYaw();
+      scan_wait_ = 0;
+      side_clear_count_ = 0;
+      previous_iter_find_space_ = false;
+      heading_locked_ = false;
+      resetFindSpaceTrackers(false);
+      find_space_used_ = true;
+      state_ = MapperState::FIND_SPACE;
+      return DriveCmd{0.0, 0.0};
+    }
     if (down_committed_) { /* one step-down cell done -> decide the next row in NEXT_ROW */
       logEvent("MOVE_DOWN: step-down block committed, switching to NEXT_ROW");
       down_committed_ = false;
@@ -723,6 +812,8 @@ private:
       target_yaw_ = sweepYaw();
       scan_wait_ = 0;
       heading_locked_ = false;
+      recovery_stall_ticks_ = 0;
+      recovery_stall_odom_ = odom_m;
       recovery_phase_ = 1;
       return DriveCmd{0.0, 0.0};
     case 1: {
@@ -738,6 +829,8 @@ private:
       if (++scan_wait_ >= (int)cfg_.wait_scan_ticks) {
         pose_.resetEncoderBlock(odom_m);
         heading_locked_ = false;
+        recovery_stall_ticks_ = 0;
+        recovery_stall_odom_ = odom_m;
         recovery_phase_ = 3;
       }
       return DriveCmd{0.0, 0.0};
@@ -749,8 +842,29 @@ private:
           DriveCmd cmd = driveAndCommit(false, odom_m);
           if (curr_x_ != cx0)
             recovery_blocks_--;
+          if (heading_locked_ && cmd.lin > 1e-4) {
+            if (std::fabs(odom_m - recovery_stall_odom_) < 0.01) {
+              if (++recovery_stall_ticks_ >= 100) {
+                logEvent("RE_ENTRY_RECOVERY: motor/encoder stall detected (odom=%.3fm) -> halting", odom_m);
+                recovery_phase_ = 0;
+                recovery_stall_ticks_ = 0;
+                if (cfg_.explore_unknown_enabled && (ex_bound_ || ex_external_mode_))
+                  startExploreUnknown();
+                else
+                  finalize();
+                return DriveCmd{0.0, 0.0};
+              }
+            } else {
+              recovery_stall_odom_ = odom_m;
+              recovery_stall_ticks_ = 0;
+            }
+          } else {
+            recovery_stall_odom_ = odom_m;
+            recovery_stall_ticks_ = 0;
+          }
           return cmd;
         }
+        recovery_stall_ticks_ = 0;
         if (++obs_confirm_ < (int)cfg_.obstacle_confirm_ticks)
           return DriveCmd{0.0, 0.0};
         obs_confirm_ = 0;
@@ -802,8 +916,48 @@ private:
    *
    * If the far wall is hit first, no opening exists -> finalize (the sim would go to
    * EXPLORE_UNKNOWN, which is deferred). */
+  void resetFindSpaceTrackers(bool clear_failed = false) {
+    fs_clear_odom_start_ = -1.0;
+    fs_open_ticks_ = 0;
+    fs_blocked_ticks_ = 0;
+    fs_far_scanning_ = false;
+    fs_turn_logged_ = false;
+    fs_log_ticks_ = 0;
+    if (clear_failed) {
+      fs_failed_x_valid_ = false;
+      fs_last_failed_x_ = 0;
+    }
+  }
+
+  void enterMoveDownFromFindSpace() {
+    resetFindSpaceTrackers(false);
+    scan_wait_ = 0;
+    side_clear_count_ = 0;
+    previous_iter_find_space_ = true;
+    target_yaw_ = stepDownYaw();
+    heading_locked_ = false;
+    if (!checkPauseRequest(MapperState::MOVE_DOWN))
+      state_ = MapperState::MOVE_DOWN;
+  }
+
+  void finishFindSpaceNoGap() {
+    if (cfg_.explore_unknown_enabled && (ex_bound_ || ex_external_mode_)) {
+      logEvent("FIND_SPACE: far-wall hit cell=(%d,%d) F=%.2fm, no gap found -> EXPLORE_UNKNOWN"
+               " [explore=%d bound=%d ext=%d]",
+               curr_x_, curr_y_, us_[US_FRONT],
+               (int)cfg_.explore_unknown_enabled, (int)ex_bound_, (int)ex_external_mode_);
+      startExploreUnknown();
+    } else {
+      logEvent("FIND_SPACE: far-wall hit cell=(%d,%d) F=%.2fm, no gap found -> STOPPED"
+               " [explore=%d bound=%d ext=%d]",
+               curr_x_, curr_y_, us_[US_FRONT],
+               (int)cfg_.explore_unknown_enabled, (int)ex_bound_, (int)ex_external_mode_);
+      finalize();
+    }
+  }
+
   DriveCmd stepFindSpace(double odom_m) {
-    /* (1) Turn to the backtrack heading FIRST. Evaluate nothing else until aligned. */
+    /* (1) Turn to backtrack heading first. */
     if (!heading_locked_) {
       if (!fs_turn_logged_) {
         fs_turn_logged_ = true;
@@ -814,108 +968,110 @@ private:
     }
     fs_turn_logged_ = false;
 
-    /* (2) Far wall reached without an opening -> EXPLORE_UNKNOWN or STOPPED. */
+    /* (2a) Stationary corner scan after reaching the far wall (if we didn't just fail here). */
+    if (fs_far_scanning_) {
+      const double side = us_[stepDownSensor()];
+      const double far_open_thr = (double)cfg_.iterable_dist + 0.05;
+      const int scan_ticks = (cfg_.wait_scan_ticks > 8) ? (int)cfg_.wait_scan_ticks : 8;
+      if (side > far_open_thr)
+        ++side_clear_count_;
+      if (++scan_wait_ < scan_ticks)
+        return DriveCmd{0.0, 0.0};
+
+      const int open_ticks = side_clear_count_;
+      fs_far_scanning_ = false;
+      scan_wait_ = 0;
+      side_clear_count_ = 0;
+      if (open_ticks >= (scan_ticks * 3) / 4 && side > far_open_thr) {
+        logEvent("FIND_SPACE: far-wall corner open cell=(%d,%d) side=%.2fm (%d/%d) -> MOVE_DOWN",
+                 curr_x_, curr_y_, side, open_ticks, scan_ticks);
+        enterMoveDownFromFindSpace();
+      } else {
+        finishFindSpaceNoGap();
+      }
+      return DriveCmd{0.0, 0.0};
+    }
+
+    /* (2) Far wall confirmation -> stationary corner scan or stop. */
     if (us_[US_FRONT] <= cfg_.min_safe_dist) {
       if (++obs_confirm_ < (int)cfg_.obstacle_confirm_ticks) {
-        if (obs_confirm_ == 1) {
+        if (obs_confirm_ == 1)
           logEvent("FIND_SPACE: far-wall F=%.2fm confirming...", us_[US_FRONT]);
-        }
         return DriveCmd{0.0, 0.0};
       }
       obs_confirm_ = 0;
-      fs_clear_odom_start_ = -1.0;  /* reset overshoot tracker */
-      fs_side_blocked_count_ = 0;
+      const bool already_failed_far = fs_failed_x_valid_;
+      resetFindSpaceTrackers(false);
       tryCommitRoundoff(false, odom_m);
       int wx, wy;
       cellAhead(wx, wy);
       if (grid_.get(wx, wy) == CELL_UNKNOWN)
         grid_.set(wx, wy, CELL_WALL);
-      if (cfg_.explore_unknown_enabled && (ex_bound_ || ex_external_mode_)) {
-        logEvent("FIND_SPACE: far-wall hit cell=(%d,%d) F=%.2fm, no gap found -> EXPLORE_UNKNOWN"
-                 " [explore=%d bound=%d ext=%d]",
-                 curr_x_, curr_y_, us_[US_FRONT],
-                 (int)cfg_.explore_unknown_enabled, (int)ex_bound_, (int)ex_external_mode_);
-        startExploreUnknown();
-      } else {
-        logEvent("FIND_SPACE: far-wall hit cell=(%d,%d) F=%.2fm, no gap found -> STOPPED"
-                 " [explore=%d bound=%d ext=%d]",
-                 curr_x_, curr_y_, us_[US_FRONT],
-                 (int)cfg_.explore_unknown_enabled, (int)ex_bound_, (int)ex_external_mode_);
-        finalize();
+      if (already_failed_far) {
+        finishFindSpaceNoGap();
+        return DriveCmd{0.0, 0.0};
       }
+      fs_far_scanning_ = true;
+      scan_wait_ = 0;
+      side_clear_count_ = 0;
       return DriveCmd{0.0, 0.0};
-    } else {
-      obs_confirm_ = 0;
     }
+    if (obs_confirm_ > 0)
+      obs_confirm_--;
 
-    /* (3) Always keep driving -- the car must physically clear the corner wall. */
+    /* (3) Drive forward along backtrack heading. */
     DriveCmd cmd = driveAndCommit(false, odom_m);
+    if (obs_confirm_ > 0)
+      return cmd;
 
-    /* (4) Distance-based overshoot confirmation.
-     * When the side sensor first opens (side > iterable_dist_find_space), record current odom.
-     * Keep driving until the car has advanced find_space_overshoot_m metres past that point.
-     * Use Schmitt-trigger hysteresis and a 6-tick debounce (covering >1 full 250ms round-robin
-     * cycle across the 5 US sensors) so transient dips do not prematurely reset the gap. */
+    if (fs_failed_x_valid_ && curr_x_ != fs_last_failed_x_)
+      fs_failed_x_valid_ = false;
+
+    /* (4) Debounced side-opening + overshoot tracker. */
     const double side = us_[stepDownSensor()];
+    const double diag_dist = us_[stepDownDiagSensor()];
+    const double min_diag = ((double)cfg_.min_safe_dist_side > 0.20) ? (double)cfg_.min_safe_dist_side : 0.20;
     const double gap_thresh = (fs_clear_odom_start_ >= 0.0)
                                   ? (cfg_.iterable_dist_find_space - 0.15)
                                   : cfg_.iterable_dist_find_space;
 
     if (side > gap_thresh) {
-      fs_side_blocked_count_ = 0; /* clear blocked debounce */
-      if (fs_clear_odom_start_ < 0.0) {
-        fs_clear_odom_start_ = odom_m;  /* first clear read -- start measuring */
-        fs_log_ticks_ = 0;
-        logEvent("FIND_SPACE: gap opened cell=(%d,%d) side=%.2fm, overshoot start odom=%.3fm (thr=%.2fm)",
-                 curr_x_, curr_y_, side, odom_m, gap_thresh);
+      if (fs_failed_x_valid_) {
+        resetFindSpaceTrackers(false);
+        return cmd;
       }
-      const double dist_past = odom_m - fs_clear_odom_start_;
-      if ((fs_log_ticks_++ % 10) == 0) {
-        logEvent("FIND_SPACE: overshoot cell=(%d,%d) side=%.2fm dist=%.3fm/%.3fm diag=%.2fm",
-                 curr_x_, curr_y_, side, dist_past,
-                 (double)cfg_.find_space_overshoot_m,
-                 us_[stepDownDiagSensor()]);
+      if (fs_clear_odom_start_ < 0.0) {
+        fs_clear_odom_start_ = odom_m;
+        fs_open_ticks_ = 0;
+        fs_log_ticks_ = 0;
+      }
+      fs_blocked_ticks_ = 0;
+      if (++fs_open_ticks_ == 5) {
+        logEvent("FIND_SPACE: gap opened cell=(%d,%d) side=%.2fm odom=%.3fm (thr=%.2fm)",
+                 curr_x_, curr_y_, side, fs_clear_odom_start_, gap_thresh);
       }
 
-      if (dist_past >= (double)cfg_.find_space_overshoot_m) {
-        /* Overshoot complete -- verify diagonal is not in immediate collision before turning */
-        const double diag_dist = us_[stepDownDiagSensor()];
-        if (diag_dist < cfg_.min_safe_dist_side) {
-          if ((fs_log_ticks_ % 10) == 1) {
-            logEvent("FIND_SPACE: overshoot done but diag=%.2fm < %.2fm (inner obstacle), keep driving",
-                     diag_dist, cfg_.min_safe_dist_side);
-          }
-          return cmd;
-        }
+      const double dist_past = odom_m - fs_clear_odom_start_;
+      if (fs_open_ticks_ >= 5 && (fs_log_ticks_++ % 10) == 0) {
+        logEvent("FIND_SPACE: overshoot cell=(%d,%d) side=%.2fm dist=%.3fm/%.3fm diag=%.2fm",
+                 curr_x_, curr_y_, side, dist_past, (double)cfg_.find_space_overshoot_m, diag_dist);
+      }
+
+      const bool min_time_ok = (cfg_.find_space_overshoot_m <= 0.0f) || (fs_open_ticks_ >= 12);
+      if (dist_past >= (double)cfg_.find_space_overshoot_m && min_time_ok && diag_dist >= min_diag) {
         logEvent("FIND_SPACE: gap confirmed cell=(%d,%d) side=%.2fm dist=%.3fm diag=%.2fm -> MOVE_DOWN",
                  curr_x_, curr_y_, side, dist_past, diag_dist);
-        fs_clear_odom_start_ = -1.0;
-        fs_side_blocked_count_ = 0;
-        fs_log_ticks_ = 0;
-        side_clear_count_    = 0;
-        previous_iter_find_space_ = true;
-        target_yaw_ = stepDownYaw();
-        heading_locked_ = false;
-        if (checkPauseRequest(MapperState::MOVE_DOWN))
-          return DriveCmd{0.0, 0.0};
-        state_ = MapperState::MOVE_DOWN;
+        enterMoveDownFromFindSpace();
         return DriveCmd{0.0, 0.0};
       }
-    } else {
-      /* Side reading is below opening threshold. Require 6 consecutive blocked ticks
-       * (>250ms, at least two complete round-robin cycles across all 5 sensors) before
-       * declaring the gap genuinely lost, filtering out single-ping ultrasonic glitches. */
-      if (fs_clear_odom_start_ >= 0.0) {
-        if (++fs_side_blocked_count_ >= 6) {
-          logEvent("FIND_SPACE: side gap lost (blocked %dticks) cell=(%d,%d) side=%.2fm, reset overshoot",
-                   fs_side_blocked_count_, curr_x_, curr_y_, side);
-          fs_clear_odom_start_ = -1.0;
-          fs_side_blocked_count_ = 0;
-          fs_log_ticks_ = 0;
-        } else if (fs_side_blocked_count_ == 1) {
-          logEvent("FIND_SPACE: side read dip cell=(%d,%d) side=%.2fm, debouncing (odom_start=%.3fm)",
-                   curr_x_, curr_y_, side, fs_clear_odom_start_);
-        }
+    } else if (fs_clear_odom_start_ >= 0.0) {
+      if (++fs_blocked_ticks_ >= 5) {
+        logEvent("FIND_SPACE: side gap lost (blocked %dticks) cell=(%d,%d) side=%.2fm, reset",
+                 fs_blocked_ticks_, curr_x_, curr_y_, side);
+        resetFindSpaceTrackers(false);
+      } else if (fs_blocked_ticks_ == 1) {
+        logEvent("FIND_SPACE: side dip cell=(%d,%d) side=%.2fm, debouncing",
+                 curr_x_, curr_y_, side);
       }
     }
     return cmd;
@@ -953,6 +1109,7 @@ private:
       double ang;
       if (imuTurn(target_yaw_, ang)) {
         heading_locked_ = true;
+        heading_lock_odom_ = odom_m;
         pose_.resetEncoderBlock(odom_m);
         if (gate_.pose_anchored_blocks) {
           double ix, iy;
@@ -1107,6 +1264,7 @@ private:
      * perpendicular believed-vs-wall error (mapper_last_perp_e_) for the monitored lock. */
     mapper_last_perp_wall_seen_ = false;
     tryWallSnap();
+    resetFrontSamples();
 
     /* Monitored lock_perp_axis: re-read the perp cell with the snap-corrected lattice, then
      * keep the prior cell (lock) only while a confirmed side wall agrees within budget. */
@@ -1129,8 +1287,8 @@ private:
         curr_y_ = perp;
     }
 
-    /* fill skipped cells FREE along the driven axis (no gap on a multi-cell drift jump) */
-    fillFreeSegment(oldx, oldy, curr_x_, curr_y_, down);
+    /* fill skipped cells FREE along the driven axis (clear false parallel-wall marks along driven sweep path) */
+    fillFreeSegment(oldx, oldy, curr_x_, curr_y_, down, !down);
     grid_.set(curr_x_, curr_y_, CELL_FREE);
     if (!down) {
       if (mark_row_start_pending_) {
@@ -1163,7 +1321,8 @@ private:
     side_total_ticks_ = 0;
     side_l_wall_ticks_ = 0;
     side_r_wall_ticks_ = 0;
-    resetSideSamples();
+    /* Note: side_samples_*_ kept as a rolling multi-block window during straight sweeps;
+     * reset on turns (driveAndCommit) or after WALL_SNAP_HARD applies a yaw correction. */
     if (gate_.pose_anchored_blocks) {
       double ix, iy;
       lat_.cellToIdealPose(curr_x_, curr_y_, ix, iy);
@@ -1210,8 +1369,10 @@ private:
       ticks_yminus1 = side_l_wall_ticks_;
     }
     
-    // Require at least 6 ticks (~300ms at 20Hz) of wall detection over the block
-    const int min_wall_ticks = 6;
+    // Require >=75% of the block's ticks (at least 6 ticks, e.g. 9 of 12 ticks at 0.5m/s)
+    // so brief side sensor dips cannot mark phantom walls across into an open adjacent row.
+    const int scaled = (side_total_ticks_ * 3) / 4;
+    const int min_wall_ticks = (side_total_ticks_ > 0) ? ((scaled > 6) ? scaled : 6) : 9;
     if (ticks_yplus1 >= min_wall_ticks && grid_.get(x, y + 1) == CELL_UNKNOWN)
       grid_.set(x, y + 1, CELL_WALL);
     if (ticks_yminus1 >= min_wall_ticks && grid_.get(x, y - 1) == CELL_UNKNOWN)
@@ -1927,23 +2088,27 @@ private:
       double ang;
       if (imuTurn(mcardYaw(corner_card_idx_), ang)) {
         corner_settle_count_ = 0;
-        corner_front_sum_ = 0.0;
+        corner_sample_count_ = 0;
         corner_phase_ = 2;
         return DriveCmd{0.0, 0.0};
       }
       return DriveCmd{0.0, ang};
     }
     case 2: {
-      corner_front_sum_ += us_[US_FRONT];
+      if (corner_sample_count_ < MAX_CORNER_SAMPLES) {
+        corner_front_samples_[corner_sample_count_++] = us_[US_FRONT];
+      }
       corner_settle_count_++;
       if (corner_settle_count_ >= (int)cfg_.corner_align_settle_ticks) {
-        const double fd = corner_front_sum_ / corner_settle_count_;
+        const double fd = ultraMedianValidRange(corner_front_samples_, corner_sample_count_);
         if (fd < cfg_.corner_detect_m && corner_meas_n_ < 4) {
           corner_meas_[corner_meas_n_].card = corner_card_idx_;
           corner_meas_[corner_meas_n_].fd = fd;
           corner_meas_[corner_meas_n_].px = pose_.pose_x;
           corner_meas_[corner_meas_n_].py = pose_.pose_y;
           corner_meas_n_++;
+          logEvent("CORNER_ALIGN: wall card=%d fd=%.3fm (median of %d)",
+                   corner_card_idx_, fd, corner_sample_count_);
         }
         corner_card_idx_++;
         corner_phase_ = 1;
@@ -2060,17 +2225,27 @@ private:
 
     const int max_cells = (int)(cfg_.wall_snap_max_m / cfg_.oneblock_dist_m) + 1;
     const int c_left = (d_drive + 1) % 4, c_right = (d_drive + 3) % 4;
-    const bool lok = us_[US_LEFT] >= cfg_.wall_snap_min_m && us_[US_LEFT] <= cfg_.wall_snap_max_m;
-    const bool rok = us_[US_RIGHT] >= cfg_.wall_snap_min_m && us_[US_RIGHT] <= cfg_.wall_snap_max_m;
+    /* Exclude ULTRA_RANGE_OPEN_M (1.00m) open-space timeouts even if wall_snap_max_m == 1.0m. */
+    const double open_cap = (double)ULTRA_RANGE_OPEN_M - 0.05;
+    const double eff_max_m = ((double)cfg_.wall_snap_max_m < open_cap) ? (double)cfg_.wall_snap_max_m : open_cap;
+    const double block_lookback = cfg_.oneblock_dist_m * 1.35;
+    double med_l = 0.0, med_r = 0.0, med_f = 0.0;
+    const bool lok = ultraStableWallSample(side_samples_l_, side_samples_l_count_, last_odom_m_, block_lookback, med_l) &&
+                     med_l >= cfg_.wall_snap_min_m && med_l <= eff_max_m;
+    const bool rok = ultraStableWallSample(side_samples_r_, side_samples_r_count_, last_odom_m_, block_lookback, med_r) &&
+                     med_r >= cfg_.wall_snap_min_m && med_r <= eff_max_m;
+    const bool fok = cfg_.wall_snap_front &&
+                     ultraStableWallSample(front_samples_, front_samples_count_, last_odom_m_, block_lookback, med_f) &&
+                     med_f >= cfg_.wall_snap_min_m && med_f <= eff_max_m;
 
     if (cfg_.wall_snap_enable) {
-      double ix, iy;
-      lat_.cellToIdealPose(curr_x_, curr_y_, ix, iy);
+      double cx, cy;
+      lat_.cellToIdealPose(curr_x_, curr_y_, cx, cy);
       mapper_slip_cross_fired_ = false;
 
       /* cross_sign: +1 = robot-LEFT side wall, -1 = robot-RIGHT, 0 = along-track (front). */
       auto attempt = [&](int c, double r, double mount, int cross_sign) {
-        if (r < cfg_.wall_snap_min_m || r > cfg_.wall_snap_max_m)
+        if (r < cfg_.wall_snap_min_m || r > eff_max_m)
           return;
         double pred;
         int wx, wy;
@@ -2078,22 +2253,27 @@ private:
           return;
         const double ux = std::cos(mcardYaw(c)), uy = std::sin(mcardYaw(c));
         const double measured = (pose_.pose_x * ux + pose_.pose_y * uy) + mount + r;
-        const double predicted = (ix * ux + iy * uy) + pred;
+        const double predicted = (cx * ux + cy * uy) + pred;
         const double e = measured - predicted;
         if (std::fabs(e) > cfg_.wall_snap_gate_m) {
           logEvent("[WALL_SNAP] card=%d r=%.3fm e=%.4fm > gate=%.4fm rejected", c, r, e, cfg_.wall_snap_gate_m);
           return; /* spurious echo / inconsistent */
         }
-        double corr = cfg_.wall_snap_k * e;
-        const double mx = cfg_.wall_snap_max_corr_cells * cfg_.oneblock_dist_m;
-        if (corr > mx)
-          corr = mx;
-        else if (corr < -mx)
-          corr = -mx;
-        lat_.pose_start_x += corr * ux;
-        lat_.pose_start_y += corr * uy;
-        logEvent("[WALL_SNAP] card=%d r=%.3fm e=%.4fm corr=%.4fm cross=%+d",
-                 c, r, e, corr, cross_sign);
+        /* Ignore <=1.5cm quantization jitter so HC-SR04 1cm noise doesn't nudge the lattice. */
+        constexpr double kWallSnapDeadbandM = 0.015;
+        double corr = 0.0;
+        if (std::fabs(e) >= kWallSnapDeadbandM) {
+          corr = cfg_.wall_snap_k * e;
+          const double mx = cfg_.wall_snap_max_corr_cells * cfg_.oneblock_dist_m;
+          if (corr > mx)
+            corr = mx;
+          else if (corr < -mx)
+            corr = -mx;
+          lat_.pose_start_x += corr * ux;
+          lat_.pose_start_y += corr * uy;
+          logEvent("[WALL_SNAP] card=%d r=%.3fm e=%.4fm corr=%.4fm cross=%+d",
+                   c, r, e, corr, cross_sign);
+        }
         if (cross_sign != 0) {
           /* an ACCEPTED, |e|<=gate side wall is a reliable perpendicular ruler: feed the
            * monitored lock + the systematic-slip estimator (per-block, body-left). */
@@ -2116,13 +2296,13 @@ private:
         }
       };
 
-      if (lok && (!rok || us_[US_LEFT] <= us_[US_RIGHT]))
-        attempt(c_left, us_[US_LEFT], cfg_.wall_snap_side_mount_m, +1);
+      if (lok && (!rok || med_l <= med_r))
+        attempt(c_left, med_l, cfg_.wall_snap_side_mount_m, +1);
       else if (rok)
-        attempt(c_right, us_[US_RIGHT], cfg_.wall_snap_side_mount_m, -1);
+        attempt(c_right, med_r, cfg_.wall_snap_side_mount_m, -1);
 
-      if (cfg_.wall_snap_front)
-        attempt(d_drive, us_[US_FRONT], cfg_.corner_align_front_mount_m, 0);
+      if (fok)
+        attempt(d_drive, med_f, cfg_.corner_align_front_mount_m, 0);
 
       /* open-space feed-forward: no cross-track snap this commit -> replay the learned
        * systematic slip so dead-reckoning can't run free between walls. */
@@ -2137,72 +2317,106 @@ private:
   }
 
   /* Hard mode: Ultrasonic corridor heading squaring from multi-sample side sensor slope.
-   * Operates on EITHER or BOTH side walls — any single confirmed wall measures both CW and CCW
-   * tilt through its slope sign. When both walls are confirmed, their tilt estimates are averaged
-   * for a more robust reading and to filter asymmetric echo noise.
-   * Goes completely silent in open space or when no confirmed wall is present.
+   * Operates on EITHER or BOTH side walls across a rolling multi-block window (including
+   * Row 1 before any prior wall cells exist). Excludes 1.00m open-space timeouts, rejects
+   * single-ping EMI/doorway outliers via median + linear-fit RMS checks, and resets the
+   * sample window after applying a correction so pre-correction tilt is never double-counted.
    *
    * Slope sign convention (driving +x):
-   *   Left wall:  slope<0 means car approaching → tilting toward left wall → +yaw error (CCW)
-   *               slope>0 means car receding    → tilting away from left   → -yaw error (CW)
-   *   Right wall: slope<0 means car approaching → tilting toward right wall → -yaw error (CW)
-   *               slope>0 means car receding    → tilting away from right  → +yaw error (CCW)
+   *   Left wall:  slope<0 means car approaching -> tilting toward left wall -> +yaw error (CCW)
+   *               slope>0 means car receding    -> tilting away from left   -> -yaw error (CW)
+   *   Right wall: slope<0 means car approaching -> tilting toward right wall -> -yaw error (CW)
+   *               slope>0 means car receding    -> tilting away from right  -> +yaw error (CCW)
    * Unified: tilt_L = -atan(slope_L),  tilt_R = +atan(slope_R).  Both detect both directions. */
   void applyHardHeadingSquaring(int d_drive, int max_cells, int c_left, int c_right, bool lok, bool rok) {
     (void)d_drive;
-    if (!cfg_.wall_snap_hard_mode)
+    (void)max_cells;
+    (void)c_left;
+    (void)c_right;
+    (void)lok;
+    (void)rok;
+    if (!cfg_.wall_snap_hard_mode || state_ != MapperState::MOVE_FORWARD)
       return;
 
-    /* Check which sides have a confirmed known wall in the grid */
-    bool left_valid = false, right_valid = false;
-    if (lok) {
-      double pred; int wx, wy;
-      left_valid = predictWallFace(curr_x_, curr_y_, c_left, max_cells, pred, wx, wy);
-    }
-    if (rok) {
-      double pred; int wx, wy;
-      right_valid = predictWallFace(curr_x_, curr_y_, c_right, max_cells, pred, wx, wy);
-    }
-
-    if (!left_valid && !right_valid)
-      return; /* open area or no confirmed wall on either side -> completely silent */
-
-    /* Compute tilt from each available side, then average. */
+    /* Compute tilt from each available side across its rolling sample buffer. */
     double tilt_sum = 0.0;
     int tilt_count = 0;
+    bool left_valid = false, right_valid = false;
 
-    auto fitSlope = [&](const SideDistSample* samples, int n) -> double {
-      /* Returns NaN sentinel (999.0) on failure. */
-      if (n < 4) return 999.0;
-      const double span = samples[n - 1].odom - samples[0].odom;
-      if (span < 0.15) return 999.0;
-      /* Continuity check: reject blocks with doorway/gap jumps */
-      for (int i = 1; i < n; ++i)
-        if (std::fabs(samples[i].dist - samples[i - 1].dist) > 0.08)
-          return 999.0;
-      double sum_x = 0.0, sum_d = 0.0;
-      for (int i = 0; i < n; ++i) { sum_x += samples[i].odom; sum_d += samples[i].dist; }
-      const double mx = sum_x / n, md = sum_d / n;
-      double s_xx = 0.0, s_xd = 0.0;
+    auto fitSlope = [&](const UltraSideSample* samples, int n) -> double {
+      /* Returns sentinel (>=900) on failure. Require >= 6 samples spanning >= 0.50m
+       * (~2 blocks) so 1cm HC-SR04 quantization on block 1 never triggers fake tilt. */
+      if (n < 6) return 999.0;
+      if ((last_odom_m_ - samples[n - 1].odom) > 0.25) return 999.0;
+
+      /* Median-based outlier rejection: keeps smooth tilted walls (up to ~8 deg over 0.9m)
+       * while dropping isolated EMI dips and edge spikes instead of aborting the whole block. */
+      double sorted[ULTRA_WALL_MAX_SAMPLES];
+      for (int i = 0; i < n; ++i) sorted[i] = samples[i].dist;
+      for (int i = 1; i < n; ++i) {
+        const double key = sorted[i];
+        int j = i - 1;
+        while (j >= 0 && sorted[j] > key) { sorted[j + 1] = sorted[j]; j--; }
+        sorted[j + 1] = key;
+      }
+      const double med = (n & 1) ? sorted[n / 2] : 0.5 * (sorted[n / 2 - 1] + sorted[n / 2]);
+
+      UltraSideSample inliers[ULTRA_WALL_MAX_SAMPLES];
+      int ni = 0;
       for (int i = 0; i < n; ++i) {
-        const double dx = samples[i].odom - mx;
+        if (std::fabs(samples[i].dist - med) <= 0.075) {
+          inliers[ni++] = samples[i];
+        }
+      }
+      if (ni < 6) return 999.0;
+
+      /* Use the trailing contiguous segment among inliers (breaks on real step/doorway >0.08m). */
+      int start_idx = 0;
+      for (int i = ni - 1; i >= 1; --i) {
+        if (std::fabs(inliers[i].dist - inliers[i - 1].dist) > 0.08) {
+          start_idx = i;
+          break;
+        }
+      }
+      const int m = ni - start_idx;
+      if (m < 6) return 999.0;
+      const double span = inliers[ni - 1].odom - inliers[start_idx].odom;
+      if (span < 0.50) return 999.0;
+
+      double sum_x = 0.0, sum_d = 0.0;
+      for (int i = start_idx; i < ni; ++i) { sum_x += inliers[i].odom; sum_d += inliers[i].dist; }
+      const double mx = sum_x / m, md = sum_d / m;
+      double s_xx = 0.0, s_xd = 0.0;
+      for (int i = start_idx; i < ni; ++i) {
+        const double dx = inliers[i].odom - mx;
         s_xx += dx * dx;
-        s_xd += dx * (samples[i].dist - md);
+        s_xd += dx * (inliers[i].dist - md);
       }
       if (s_xx < 1e-4) return 999.0;
-      return s_xd / s_xx;
+      const double slope = s_xd / s_xx;
+
+      /* Residual RMS gate: reject jagged/non-planar clutter (> 2.5 cm RMS). */
+      double sse = 0.0;
+      for (int i = start_idx; i < ni; ++i) {
+        const double err_d = inliers[i].dist - (md + slope * (inliers[i].odom - mx));
+        sse += err_d * err_d;
+      }
+      if (std::sqrt(sse / m) > 0.025) return 999.0;
+      return slope;
     };
 
-    if (left_valid) {
+    {
       const double slope = fitSlope(side_samples_l_, side_samples_l_count_);
       if (slope < 900.0) {
+        left_valid = true;
         tilt_sum += -std::atan(slope);  /* left wall: approaching = CCW tilt = +yaw */
         tilt_count++;
       }
     }
-    if (right_valid) {
+    {
       const double slope = fitSlope(side_samples_r_, side_samples_r_count_);
       if (slope < 900.0) {
+        right_valid = true;
         tilt_sum += std::atan(slope);   /* right wall: approaching = CW tilt = -yaw */
         tilt_count++;
       }
@@ -2212,6 +2426,11 @@ private:
       return;
 
     const double meas_tilt = tilt_sum / tilt_count;
+
+    /* Deadband (< 1.5 deg): ignore minor HC-SR04 quantization noise over 0.50m (atan(1cm/50cm)=1.15deg). */
+    constexpr double kHardMinTiltRad = 1.5 * ULTRA_PI / 180.0;
+    if (std::fabs(meas_tilt) < kHardMinTiltRad)
+      return;
 
     if (std::fabs(meas_tilt) > cfg_.wall_snap_hard_max_gate_rad) {
       logEvent("[WALL_SNAP_HARD] tilt=%.2fdeg > gate=%.2fdeg rejected (walls=%s%s)",
@@ -2228,6 +2447,10 @@ private:
 
     yaw_corr_offset_ = norm(yaw_corr_offset_ + corr);
     current_yaw_ = norm(current_yaw_ + corr);
+    if (std::fabs(corr) > 1e-4) {
+      /* Start a fresh window after rotating heading so pre-correction tilt is not double-counted. */
+      resetSideSamples();
+    }
     logEvent("[WALL_SNAP_HARD] walls=%s%s n_walls=%d tilt=%.2fdeg corr=%.2fdeg offset=%.2fdeg",
              left_valid ? "L" : "", right_valid ? "R" : "", tilt_count,
              meas_tilt * 180.0 / ULTRA_PI, corr * 180.0 / ULTRA_PI,
@@ -2256,18 +2479,19 @@ private:
   }
 
 
-  /* Mark cells FREE along the driven axis between (ox,oy) and (nx,ny) (never over a WALL).
-   * Closes gaps when a drift jump advances the driven axis by more than one cell. */
-  void fillFreeSegment(int ox, int oy, int nx, int ny, bool down) {
+  /* Mark cells FREE along the driven axis between (ox,oy) and (nx,ny).
+   * Closes gaps on multi-cell commits; when clear_walls=true (MOVE_FORWARD), overwrites
+   * any stale side-predicted CELL_WALL in skipped cells that the car physically drove through. */
+  void fillFreeSegment(int ox, int oy, int nx, int ny, bool down, bool clear_walls = false) {
     if (down) {
       const int step = (ny >= oy) ? 1 : -1;
       for (int y = oy; y != ny; y += step)
-        if (grid_.get(nx, y) != CELL_WALL)
+        if (clear_walls || grid_.get(nx, y) != CELL_WALL)
           grid_.set(nx, y, CELL_FREE);
     } else {
       const int step = (nx >= ox) ? 1 : -1;
       for (int x = ox; x != nx; x += step)
-        if (grid_.get(x, ny) != CELL_WALL)
+        if (clear_walls || grid_.get(x, ny) != CELL_WALL)
           grid_.set(x, ny, CELL_FREE);
     }
   }
@@ -2355,11 +2579,21 @@ private:
       const double init_err = norm(target - current_yaw_);
       turn_initial_dir_ = (init_err > 0) ? 1 : -1;
       turn_last_cmd_ = 0.0;
+      turn_ticks_ = 0;
+      turn_stall_ticks_ = 0;
+      turn_prev_yaw_ = current_yaw_;
+      last_turn_stalled_ = false;
     }
+    if (turn_ticks_ == 0) {
+      turn_prev_yaw_ = current_yaw_;
+      last_turn_stalled_ = false;
+    }
+    turn_ticks_++;
     const double err = norm(target - current_yaw_);
     if (std::fabs(err) < cfg_.yaw_tolerance) {
       ang = 0.0;
       turn_last_cmd_ = 0.0;
+      turn_stall_ticks_ = 0;
 #if ULTRA_ENABLE_WIFI
       extern float g_last_gyro_rate;
       if (std::fabs(g_last_gyro_rate) < 0.05f) {
@@ -2375,11 +2609,44 @@ private:
         turn_abort_count_ = 0;  /* clear abort count on successful completion */
         turn_overshot_ = false;
         turn_initial_dir_ = 0;
+        turn_ticks_ = 0;
+        turn_stall_ticks_ = 0;
         return true;
       }
       return false;
     }
     turn_stable_count_ = 0;
+
+    /* Stall / timeout escape: if physically pinned against a wall in creep zone
+     * (e.g. -93.1 deg vs -90.0 deg with F=0.05m), release after 40 stalled ticks (2s)
+     * within <=10 deg, 100 stalled ticks (5s) at any angle, or 2000 total ticks (100s)
+     * safety ceiling (long enough for 180 deg slow-creep turns at 0.05 rad/s). */
+    const double dyaw = std::fabs(norm(current_yaw_ - turn_prev_yaw_));
+    turn_prev_yaw_ = current_yaw_;
+    if (dyaw < 0.002) {
+      ++turn_stall_ticks_;
+    } else {
+      turn_stall_ticks_ = 0;
+    }
+    if ((turn_stall_ticks_ >= 40 && std::fabs(err) <= 0.175) ||
+        turn_stall_ticks_ >= 100 ||
+        turn_ticks_ >= 2000) {
+      logEvent(turn_ticks_ >= 2000
+                   ? "[IMUTURN_TIMEOUT] err=%.2fdeg ticks=%d -> releasing turn"
+                   : "[IMUTURN_STALL] err=%.2fdeg stall_ticks=%d -> releasing turn",
+               err * 180.0 / ULTRA_PI,
+               turn_ticks_ >= 2000 ? turn_ticks_ : turn_stall_ticks_);
+      last_turn_stalled_ = (std::fabs(err) > 0.175); /* > ~10 deg remaining -> severe stall */
+      ang = 0.0;
+      turn_last_cmd_ = 0.0;
+      turn_stable_count_ = 0;
+      turn_abort_count_ = 0;
+      turn_overshot_ = false;
+      turn_initial_dir_ = 0;
+      turn_ticks_ = 0;
+      turn_stall_ticks_ = 0;
+      return true;
+    }
     const double s = (err > 0) ? 1.0 : -1.0;
 
     /* Detect overshoot: error sign opposes initial turn direction */
@@ -2478,19 +2745,32 @@ private:
   int turn_initial_dir_ = 0;   /* +1 for CCW, -1 for CW at start of turn */
   bool turn_overshot_ = false; /* true once heading crosses target (overshoot detected) */
   double turn_last_cmd_ = 0.0; /* last angular command issued (for reversal damping) */
+  int turn_ticks_ = 0;         /* ticks spent in current imuTurn */
+  int turn_stall_ticks_ = 0;   /* consecutive ticks with <0.002 rad yaw change */
+  double turn_prev_yaw_ = 0.0; /* previous tick's yaw for turn stall detection */
+  bool last_turn_stalled_ = false; /* true when imuTurn released due to severe stall (>10deg) */
   int direction_ = DIR_RIGHT;     /* sweep direction along grid X */
   int sweep_vertical_dir_ = 1;    /* step-down direction along grid Y (+1/-1) */
   bool down_committed_ = false;   /* set by commitCell when a MOVE_DOWN cell lands */
   int row_start_x_ = 0;           /* grid X where the current forward row began */
-  int side_clear_count_ = 0;      /* FIND_SPACE: consecutive clear-side reads (legacy, unused after overshoot fix) */
-  double fs_clear_odom_start_ = -1.0; /* FIND_SPACE: odom (m) when gap first opened; -1 = not tracking */
-  int fs_side_blocked_count_ = 0; /* FIND_SPACE: debounce consecutive blocked reads before resetting gap */
+  int side_clear_count_ = 0;      /* Shared stationary side-open tick counter */
+  double fs_clear_odom_start_ = -1.0; /* FIND_SPACE: odom (m) when gap opened; -1 = not tracking */
+  int fs_open_ticks_ = 0;         /* FIND_SPACE: open ticks accumulated for current gap */
+  int fs_blocked_ticks_ = 0;      /* FIND_SPACE: consecutive blocked ticks debouncing a dip */
+  bool fs_far_scanning_ = false;  /* FIND_SPACE: stationary corner scan at far wall */
+  bool fs_failed_x_valid_ = false;/* FIND_SPACE: skip re-opening on the exact cell MOVE_DOWN just failed */
+  int fs_last_failed_x_ = 0;
   bool fs_turn_logged_ = false;   /* FIND_SPACE: emit backtrack-turn log once per turn */
   uint8_t fs_log_ticks_ = 0;      /* FIND_SPACE: rate-limiter for periodic progress logs */
   bool previous_iter_find_space_ = false; /* last step-down came from FIND_SPACE */
   bool find_space_used_ = false;  /* FIND_SPACE was entered at least once (diagnostics) */
   bool explore_used_ = false;     /* EXPLORE_UNKNOWN was entered at least once (diagnostics) */
   int obs_confirm_ = 0;           /* Obstacle confirmation counter */
+  int obs_confirm_front_ = 0;     /* Independent front-channel confirmation */
+  int obs_confirm_right_diag_ = 0;/* Independent right-diag confirmation */
+  int obs_confirm_left_diag_ = 0; /* Independent left-diag confirmation */
+  int recovery_stall_ticks_ = 0;  /* RE_ENTRY_RECOVERY: ticks commanding drive with zero odom */
+  double recovery_stall_odom_ = 0.0;
   double us_[US_COUNT] = {0, 0, 0, 0, 0};
   double last_odom_m_ = 0.0;      /* most recent signed odom (for mid-state encoder resets) */
   DriveCmd last_cmd_;
@@ -2525,10 +2805,15 @@ private:
   /* ── CORNER_ALIGN (boot) + WALL_SNAP (run-time) state ────────────────────────── */
   bool lattice_anchored_ = false; /* one-time lattice origin anchor done */
   bool corner_align_done_ = false;
+  double idle_us_samples_l_[10] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+  double idle_us_samples_r_[10] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+  int idle_us_sample_count_ = 0;
   int corner_phase_ = 0;
   int corner_card_idx_ = 0;       /* which of the 4 cardinals is being probed */
   int corner_settle_count_ = 0;
-  double corner_front_sum_ = 0.0; /* front-range accumulator for averaging */
+  static constexpr int MAX_CORNER_SAMPLES = 16;
+  double corner_front_samples_[MAX_CORNER_SAMPLES] = {};
+  int corner_sample_count_ = 0;
   double corner_return_yaw_ = 0.0;
   struct CornerMeas {
     int card;
@@ -2557,41 +2842,65 @@ private:
 
   /* ── Hard Mode Heading Squaring: Side-sensor slope integration ───────────── */
   double yaw_corr_offset_ = 0.0;              /* cumulative heading squaring trim (rad) */
-  struct SideDistSample {
-    double odom;
-    double dist;
-  };
-  static constexpr int MAX_SIDE_SAMPLES = 16;
-  SideDistSample side_samples_l_[MAX_SIDE_SAMPLES];
-  SideDistSample side_samples_r_[MAX_SIDE_SAMPLES];
+  double heading_lock_odom_ = -999.0;         /* odom (m) when heading_locked_ became true */
+  UltraSideSample side_samples_l_[ULTRA_WALL_MAX_SAMPLES];
+  UltraSideSample side_samples_r_[ULTRA_WALL_MAX_SAMPLES];
+  UltraSideSample front_samples_[ULTRA_WALL_MAX_SAMPLES];
   int side_samples_l_count_ = 0;
   int side_samples_r_count_ = 0;
+  int front_samples_count_ = 0;
   double last_sample_odom_l_ = -999.0;
   double last_sample_odom_r_ = -999.0;
+  double last_sample_odom_f_ = -999.0;
+
+  void resetFrontSamples() {
+    front_samples_count_ = 0;
+    last_sample_odom_f_ = -999.0;
+  }
 
   void resetSideSamples() {
     side_samples_l_count_ = 0;
     side_samples_r_count_ = 0;
     last_sample_odom_l_ = -999.0;
     last_sample_odom_r_ = -999.0;
+    resetFrontSamples();
   }
 
   void recordSideSamples(double odom_m) {
-    if (us_[US_LEFT] >= cfg_.wall_snap_min_m && us_[US_LEFT] <= cfg_.wall_snap_max_m) {
-      if (side_samples_l_count_ == 0 || (odom_m - last_sample_odom_l_) >= 0.02) {
-        if (side_samples_l_count_ < MAX_SIDE_SAMPLES) {
-          side_samples_l_[side_samples_l_count_++] = {odom_m, us_[US_LEFT]};
-          last_sample_odom_l_ = odom_m;
-        }
+    /* Skip the first 0.10m after heading lock so motor launch twist does not seed fake tilt. */
+    if (heading_lock_odom_ > -900.0 && (odom_m - heading_lock_odom_) < 0.10)
+      return;
+    /* Exclude ULTRA_RANGE_OPEN_M (1.00m) timeouts so open-space reads never feed snap/slope. */
+    const double open_cap = (double)ULTRA_RANGE_OPEN_M - 0.05;
+    const double max_dist = ((double)cfg_.wall_snap_max_m < open_cap) ? (double)cfg_.wall_snap_max_m : open_cap;
+    auto recordOne = [&](double dist, UltraSideSample *buf, int &count, double &last_odom,
+                         double window_m) {
+      if (dist < cfg_.wall_snap_min_m || dist > max_dist)
+        return;
+      const double dodom = odom_m - last_odom;
+      const bool changed = (count == 0) || (std::fabs(dist - buf[count - 1].dist) > 1e-4);
+      if (count > 0 && !(dodom >= 0.02 && (changed || dodom >= 0.04)))
+        return;
+      if (count >= ULTRA_WALL_MAX_SAMPLES) {
+        for (int i = 1; i < ULTRA_WALL_MAX_SAMPLES; ++i)
+          buf[i - 1] = buf[i];
+        count = ULTRA_WALL_MAX_SAMPLES - 1;
       }
-    }
-    if (us_[US_RIGHT] >= cfg_.wall_snap_min_m && us_[US_RIGHT] <= cfg_.wall_snap_max_m) {
-      if (side_samples_r_count_ == 0 || (odom_m - last_sample_odom_r_) >= 0.02) {
-        if (side_samples_r_count_ < MAX_SIDE_SAMPLES) {
-          side_samples_r_[side_samples_r_count_++] = {odom_m, us_[US_RIGHT]};
-          last_sample_odom_r_ = odom_m;
-        }
+      buf[count++] = {odom_m, dist};
+      last_odom = odom_m;
+      int keep_from = 0;
+      while (keep_from < count && (odom_m - buf[keep_from].odom) > window_m)
+        keep_from++;
+      if (keep_from > 0) {
+        for (int i = keep_from; i < count; ++i)
+          buf[i - keep_from] = buf[i];
+        count -= keep_from;
       }
+    };
+    recordOne(us_[US_LEFT], side_samples_l_, side_samples_l_count_, last_sample_odom_l_, 0.90);
+    recordOne(us_[US_RIGHT], side_samples_r_, side_samples_r_count_, last_sample_odom_r_, 0.90);
+    if (cfg_.wall_snap_front) {
+      recordOne(us_[US_FRONT], front_samples_, front_samples_count_, last_sample_odom_f_, 0.40);
     }
   }
 };

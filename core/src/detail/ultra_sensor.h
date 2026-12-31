@@ -52,4 +52,98 @@ inline float ultraReduceRange(const float *ranges, int n) {
   return ULTRA_RANGE_OPEN_M;
 }
 
+static constexpr int ULTRA_WALL_MAX_SAMPLES = 32;
+
+struct UltraSideSample {
+  double odom;
+  double dist;
+};
+
+/* Median of finite in-range echoes (< open_cap) when available so single
+ * open-space timeouts or outliers cannot corrupt range estimates. */
+inline double ultraMedianValidRange(const double *arr, int count) {
+  if (count <= 0)
+    return (double)ULTRA_RANGE_OPEN_M;
+  double fin[ULTRA_WALL_MAX_SAMPLES], all[ULTRA_WALL_MAX_SAMPLES];
+  const int n = (count > ULTRA_WALL_MAX_SAMPLES) ? ULTRA_WALL_MAX_SAMPLES : count;
+  int nf = 0;
+  const double open_cap = (double)ULTRA_RANGE_OPEN_M - 0.05;
+  for (int i = 0; i < n; ++i) {
+    all[i] = arr[i];
+    if (arr[i] < open_cap)
+      fin[nf++] = arr[i];
+  }
+  double *use = (nf > 0) ? fin : all;
+  const int nu = (nf > 0) ? nf : n;
+  for (int i = 0; i < nu - 1; ++i) {
+    for (int j = i + 1; j < nu; ++j) {
+      if (use[j] < use[i]) {
+        const double t = use[i];
+        use[i] = use[j];
+        use[j] = t;
+      }
+    }
+  }
+  return use[nu / 2];
+}
+
+/* Hardened per-block range estimator for tryWallSnap: rejects sparse/stale/noisy
+ * blocks and doorway/corner edges, returning the median of agreeing inliers. */
+inline bool ultraStableWallSample(const UltraSideSample *samples, int count, double latest_odom,
+                                  double lookback_m, double &med_out) {
+  if (count < 3)
+    return false;
+  if ((latest_odom - samples[count - 1].odom) > 0.20)
+    return false;
+
+  double vals[ULTRA_WALL_MAX_SAMPLES];
+  UltraSideSample win[ULTRA_WALL_MAX_SAMPLES];
+  int k = 0;
+  for (int i = 0; i < count; ++i) {
+    if ((latest_odom - samples[i].odom) <= lookback_m) {
+      win[k] = samples[i];
+      vals[k] = samples[i].dist;
+      k++;
+    }
+  }
+  if (k < 3)
+    return false;
+  /* Reject doorway/corner step transitions right before commit. */
+  if (std::fabs(win[k - 1].dist - win[k - 2].dist) > 0.08)
+    return false;
+
+  for (int i = 0; i < k - 1; ++i) {
+    for (int j = i + 1; j < k; ++j) {
+      if (vals[j] < vals[i]) {
+        const double t = vals[i];
+        vals[i] = vals[j];
+        vals[j] = t;
+      }
+    }
+  }
+  const double med = (k & 1) ? vals[k / 2] : 0.5 * (vals[k / 2 - 1] + vals[k / 2]);
+
+  double inliers[ULTRA_WALL_MAX_SAMPLES];
+  int ni = 0;
+  for (int i = 0; i < k; ++i) {
+    if (std::fabs(win[i].dist - med) <= 0.05) {
+      inliers[ni++] = win[i].dist;
+    }
+  }
+  if (ni < 3 || (ni * 3) < (k * 2))
+    return false;
+
+  for (int i = 0; i < ni - 1; ++i) {
+    for (int j = i + 1; j < ni; ++j) {
+      if (inliers[j] < inliers[i]) {
+        const double t = inliers[i];
+        inliers[i] = inliers[j];
+        inliers[j] = t;
+      }
+    }
+  }
+  med_out = (ni & 1) ? inliers[ni / 2] : 0.5 * (inliers[ni / 2 - 1] + inliers[ni / 2]);
+  return true;
+}
+
 #endif /* ULTRA_SENSOR_H */
