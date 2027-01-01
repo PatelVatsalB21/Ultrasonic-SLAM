@@ -1,0 +1,47 @@
+name: Bug Report (Mapping / Nav / Firmware)
+description: Report incorrect mapping, stuck navigation, WASM/ROS sim issues, or ESP32 firmware bugs.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: target
+    attributes:
+      label: Target / Environment
+      options:
+        - Live WASM Browser Simulator
+        - ROS 2 Humble + Gazebo
+        - ESP32-4WD Hardware (esp32dev / esp32dev_spi)
+        - Desktop Host Sim (environments/host_sim)
+        - core/ Library Integration (Custom HAL)
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options:
+        - Offline Mapping
+        - Hybrid Mapping
+        - Point-to-Point Navigation
+        - Full-Coverage Scan
+        - Calibration / Web UI / Build
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened vs. Expected behavior
+      description: Concise description of the failure (e.g., missed doorway, infinite spin, Dijkstra dead-end, compile error).
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Map / Config / Logs
+      description: Paste or attach your .txt ASCII map, params.yaml / ultra_config.json changes, or serial/ROS telemetry log snippet around the failure.
+      render: text

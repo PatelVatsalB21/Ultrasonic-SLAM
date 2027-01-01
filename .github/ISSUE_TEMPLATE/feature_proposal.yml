@@ -1,0 +1,33 @@
+name: Feature / Algorithm Proposal
+description: Suggest an improvement to core/ mapping, Dijkstra planning, HAL, or simulators.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected Area
+      options:
+        - core/ Mapping FSM
+        - core/ Navigation & Planner
+        - core/ Public C API & HAL
+        - WASM Browser Simulator
+        - ROS 2 + Gazebo Bridge
+        - ESP32 Reference Firmware
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Problem & Proposed Solution
+      description: What limitation does this solve, and how should it behave?
+    validations:
+      required: true
+
+  - type: textarea
+    id: mcu_impact
+    attributes:
+      label: MCU Memory / Real-Time Impact (if touching core/)
+      description: Note expected SRAM/flash impact, dynamic allocation constraints, or tick-rate assumptions.

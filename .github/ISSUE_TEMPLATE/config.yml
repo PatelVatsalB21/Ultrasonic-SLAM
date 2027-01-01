@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Try the Live Browser Simulator (WASM)
+    url: https://patelvatsalb21.github.io/Ultrasonic-SLAM/
+    about: Reproduce mapping or navigation issues directly in your browser with custom .txt maps (zero install).
+  - name: Porting to Your Robot (HAL Guide)
+    url: https://github.com/PatelVatsalB21/Ultrasonic-SLAM/blob/main/docs/porting-hal.md
+    about: Check ultra_hal_t contracts, 5-sensor angles, and MCU RAM budgets before opening a porting issue.

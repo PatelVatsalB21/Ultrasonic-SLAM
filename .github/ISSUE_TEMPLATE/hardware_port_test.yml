@@ -1,0 +1,38 @@
+name: Hardware Port / Real-Robot Test Report
+description: Share test results from another robot/MCU, propose a new ultra_hal_t port, or get help bringing up hardware.
+title: "[Hardware]: "
+labels: ["hardware", "help wanted"]
+body:
+  - type: dropdown
+    id: status
+    attributes:
+      label: Status
+      options:
+        - Working test run (sharing results / map)
+        - Proposing a new HAL / vehicle port
+        - Need help bringing up ultra_hal_t on hardware
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: mcu
+    attributes:
+      label: MCU / Compute & Drivetrain
+      placeholder: "e.g. RP2040 / ESP32-S3 / STM32F4, 2WD + front caster (wheel_base=0.18m)"
+    validations:
+      required: true
+
+  - type: input
+    id: sensors
+    attributes:
+      label: Range Sensors, IMU & Encoders
+      placeholder: "e.g. 5x VL53L0X ToF, BNO085 IMU, dual quadrature encoders"
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Setup Notes, Config & Results
+      description: Share oneblock_dist_m, loop rate (Hz), sensor quirks, or attach/paste your mapped .txt grid and logs.
